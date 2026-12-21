@@ -11,6 +11,16 @@ A simple tool to track credit card bills and personal debts.
 - Built without any heavy frontend frameworks (Vanilla JS, HTML, CSS).
 - Only accessible by users created in the Firebase console.
 
+## Second App: Calendar & Logging
+
+Create series (water, medicine, gym...) in Config, log them with one tap on `/calendar`, and tap any day to see what happened.
+
+**On your phone:** open the site in Chrome, then menu -> "Add to Home screen" -> Install. Long-press the app icon and drag **Log Water** onto the home screen: each tap logs the first one-tap amount of the series named "Water". `/calendar?add=<series name in lowercase, spaces as dashes>` does the same for any series.
+
+**Offline:** after the first online visit the app opens without internet. Logs are saved on the device and sync when the app is next open with a connection. Finance still needs internet.
+
+Logs live under `users/{uid}/logs` and are covered by the existing database rules.
+
 ## Setup Instructions
 
 1. **Firebase Project Setup**:
