@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getDatabase, ref, push, onValue, remove, update } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { startLogs, stopLogs } from "/logs.js";
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -20,11 +21,13 @@ const db = getDatabase(app);
 
 // DOM Elements - Screens
 const loginScreen = document.getElementById('login-screen');
+const calendarScreen = document.getElementById('calendar-screen');
 const trackerScreen = document.getElementById('tracker-screen');
 const configScreen = document.getElementById('config-screen');
 const navbar = document.getElementById('navbar');
 
 // DOM Elements - Nav Links
+const navCalendar = document.getElementById('nav-calendar');
 const navTracker = document.getElementById('nav-tracker');
 const navConfig = document.getElementById('nav-config');
 const logoutBtn = document.getElementById('logout-btn');
@@ -76,10 +79,12 @@ function handleRoute() {
   
   // Hide all screens initially
   loginScreen.classList.add('hidden');
+  calendarScreen.classList.add('hidden');
   trackerScreen.classList.add('hidden');
   configScreen.classList.add('hidden');
   
   // Update Nav links
+  navCalendar.classList.remove('active');
   navTracker.classList.remove('active');
   navConfig.classList.remove('active');
 
@@ -93,7 +98,10 @@ function handleRoute() {
   // User is logged in
   navbar.classList.remove('hidden');
   
-  if (path === '/config') {
+  if (path === '/calendar') {
+    calendarScreen.classList.remove('hidden');
+    navCalendar.classList.add('active');
+  } else if (path === '/config') {
     configScreen.classList.remove('hidden');
     navConfig.classList.add('active');
   } else {
@@ -122,7 +130,9 @@ onAuthStateChanged(auth, (user) => {
     handleRoute();
     loadConfig();
     loadTransactions();
+    startLogs(db, user.uid);
   } else {
+    stopLogs();
     // Redirect to root/login on logout
     window.history.replaceState({}, "", "/");
     handleRoute();
@@ -471,6 +481,22 @@ document.addEventListener('click', (e) => {
   }
 });
 
+
+// --- Offline ---
+// Finance data is not stored on the device, so lock it rather than show an
+// empty list or accept a bill that would be lost. Calendar logging still works.
+function updateOnlineState() {
+  const offline = !navigator.onLine;
+  document.querySelectorAll('.offline-note').forEach(el => el.classList.toggle('hidden', !offline));
+  document.querySelectorAll('.needs-online').forEach(el => { el.inert = offline; });
+}
+window.addEventListener('online', updateOnlineState);
+window.addEventListener('offline', updateOnlineState);
+updateOnlineState();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Offline mode unavailable', error));
+}
 
 // --- Utilities ---
 function formatINR(amount) {

@@ -3,17 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Debt & Deals Tracker</title>
+  <title>My Life Helpers</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/style.css">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin>
 </head>
 <body>
 
   <!-- Navigation Bar (Hidden by default) -->
   <nav id="navbar" class="navbar glass-card hidden">
-    <div class="nav-brand">Finance Tracker</div>
+    <div class="nav-brand">My Life Helpers</div>
     <div class="nav-links">
-      <a href="/debt-tracker" class="nav-link" id="nav-tracker">Dashboard</a>
+      <a href="/calendar" class="nav-link" id="nav-calendar">Calendar</a>
+      <a href="/debt-tracker" class="nav-link" id="nav-tracker">Finance</a>
       <a href="/config" class="nav-link" id="nav-config">Config</a>
       <button id="logout-btn" class="btn outline-btn nav-btn">Logout</button>
     </div>
@@ -26,7 +31,7 @@
     <div id="login-screen" class="screen">
       <div class="glass-card login-card">
         <h1>Welcome Back</h1>
-        <p class="subtitle">Log in to manage your finances</p>
+        <p class="subtitle">Log in to your calendar and finances</p>
         <form id="login-form">
           <div class="input-group">
             <label for="email">Email</label>
@@ -42,9 +47,46 @@
       </div>
     </div>
 
+    <!-- Calendar Screen (/calendar) -->
+    <div id="calendar-screen" class="screen hidden">
+      <div class="dashboard-grid">
+        <div class="glass-card section-card">
+          <h2 id="quick-log-title">Log for Today</h2>
+          <p id="sync-status" class="item-subtext hidden" role="status"></p>
+          <div id="quick-log-list"></div>
+          <div id="series-empty-state" class="empty-state hidden">
+            <p>Nothing to log yet. Start with water, or create your own series in Config.</p>
+            <button type="button" id="add-water-btn" class="btn chip-btn mt-4">💧 Add Water</button>
+          </div>
+        </div>
+
+        <div class="calendar-side">
+          <div class="glass-card section-card">
+            <div class="month-header">
+              <h2 id="month-title"></h2>
+              <button type="button" id="month-today" class="btn outline-btn">Today</button>
+              <button type="button" id="month-prev" class="btn outline-btn" aria-label="Previous month">‹</button>
+              <button type="button" id="month-next" class="btn outline-btn" aria-label="Next month">›</button>
+            </div>
+            <div class="weekday-row" aria-hidden="true">
+              <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+            </div>
+            <div id="month-grid" class="month-grid"></div>
+          </div>
+
+          <div class="glass-card section-card">
+            <h2 id="day-title"></h2>
+            <div id="day-empty-state" class="empty-state hidden">Nothing logged on this day.</div>
+            <ul id="day-list" class="simple-list day-list"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Tracker Screen (/debt-tracker) -->
     <div id="tracker-screen" class="screen hidden">
-      <div class="dashboard-grid">
+      <p class="offline-note empty-state hidden">You are offline. Finance needs internet, but you can still log on the Calendar.</p>
+      <div class="dashboard-grid needs-online">
         
         <!-- Credit Cards Section -->
         <div class="glass-card section-card">
@@ -110,10 +152,45 @@
 
     <!-- Config Screen (/config) -->
     <div id="config-screen" class="screen hidden">
+      <p class="offline-note empty-state hidden">You are offline. Log series can be changed, cards and people need internet.</p>
       <div class="dashboard-grid">
         
-        <!-- Manage Credit Cards -->
+        <!-- Manage Log Series -->
         <div class="glass-card section-card">
+          <h2>Manage Log Series</h2>
+          <p class="subtitle">Things you log on the calendar. Saving an existing name updates it.</p>
+          <form id="config-series-form" class="stacked-form">
+            <div class="input-group">
+              <label for="config-series-name">Name</label>
+              <input type="text" id="config-series-name" required maxlength="40" placeholder="e.g. Water">
+            </div>
+            <div class="input-group">
+              <label for="config-series-emoji">Emoji</label>
+              <input type="text" id="config-series-emoji" maxlength="12" placeholder="e.g. 💧">
+            </div>
+            <div class="input-group">
+              <label for="config-series-unit">Unit (leave empty to just count)</label>
+              <input type="text" id="config-series-unit" maxlength="12" placeholder="e.g. ml">
+            </div>
+            <div class="input-group">
+              <label for="config-series-amounts">One-tap amounts, comma separated</label>
+              <input type="text" id="config-series-amounts" placeholder="e.g. 250, 500">
+            </div>
+            <div class="input-group">
+              <label for="config-series-goal">Daily goal (optional)</label>
+              <input type="number" id="config-series-goal" min="0" step="any" placeholder="e.g. 2500">
+            </div>
+            <button type="submit" class="btn primary-btn">Save Series</button>
+          </form>
+
+          <div class="config-list-container mt-4">
+            <h3>Saved Series</h3>
+            <ul id="config-series-list" class="simple-list"></ul>
+          </div>
+        </div>
+
+        <!-- Manage Credit Cards -->
+        <div class="glass-card section-card needs-online">
           <h2>Manage Credit Cards</h2>
           <form id="config-cc-form" class="stacked-form">
             <div class="input-group">
@@ -138,7 +215,7 @@
         </div>
 
         <!-- Manage People -->
-        <div class="glass-card section-card">
+        <div class="glass-card section-card needs-online">
           <h2>Manage People</h2>
           <form id="config-person-form" class="stacked-form">
             <div class="input-group">
@@ -157,6 +234,8 @@
     </div>
 
   </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
 
   <script type="module" src="/app.js"></script>
 </body>
