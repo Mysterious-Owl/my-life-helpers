@@ -2,238 +2,234 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>My Life Helpers</title>
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/style.css">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin>
 </head>
 <body>
+  <svg class="hidden">
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M6 6l9.5-3v3M21 11h-5a2 2 0 000 4h5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.8"/><circle cx="9" cy="17" r="2.8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
+  </svg>
 
-  <!-- Navigation Bar (Hidden by default) -->
-  <nav id="navbar" class="navbar glass-card hidden">
+  <!-- Navigation: top bar on desktop, bottom tabs on phones -->
+  <nav id="navbar" class="navbar hidden">
     <div class="nav-brand">My Life Helpers</div>
     <div class="nav-links">
-      <a href="/calendar" class="nav-link" id="nav-calendar">Calendar</a>
-      <a href="/debt-tracker" class="nav-link" id="nav-tracker">Finance</a>
-      <a href="/config" class="nav-link" id="nav-config">Config</a>
-      <button id="logout-btn" class="btn outline-btn nav-btn">Logout</button>
+      <a href="/calendar" class="nav-link" id="nav-calendar"><svg class="icon"><use href="#i-calendar"/></svg>Calendar</a>
+      <a href="/debt-tracker" class="nav-link" id="nav-tracker"><svg class="icon"><use href="#i-wallet"/></svg>Finance</a>
+      <a href="/config" class="nav-link" id="nav-config"><svg class="icon"><use href="#i-sliders"/></svg>Config</a>
     </div>
   </nav>
 
-  <!-- Main Container -->
-  <div id="main-content">
-    
+  <main id="main-content">
+
     <!-- Login Screen -->
     <div id="login-screen" class="screen">
-      <div class="glass-card login-card">
-        <h1>Welcome Back</h1>
-        <p class="subtitle">Log in to your calendar and finances</p>
+      <div class="login-art" aria-hidden="true"></div>
+      <div class="login-card">
+        <h1>My Life Helpers</h1>
+        <p class="subtitle">Log in to your calendar and finances.</p>
         <form id="login-form">
           <div class="input-group">
             <label for="email">Email</label>
-            <input type="email" id="email" required placeholder="name@example.com">
+            <input type="email" id="email" required autocomplete="username" placeholder="name@example.com">
           </div>
           <div class="input-group">
             <label for="password">Password</label>
-            <input type="password" id="password" required placeholder="••••••••">
+            <input type="password" id="password" required autocomplete="current-password">
           </div>
-          <p id="login-error" class="error-text hidden"></p>
-          <button type="submit" class="btn primary-btn" id="login-btn">Sign In</button>
+          <p id="login-error" class="error-text hidden" role="alert"></p>
+          <button type="submit" class="btn primary-btn wide" id="login-btn">Sign In</button>
         </form>
       </div>
     </div>
 
     <!-- Calendar Screen (/calendar) -->
     <div id="calendar-screen" class="screen hidden">
-      <div class="dashboard-grid">
-        <div class="glass-card section-card">
-          <h2 id="quick-log-title">Log for Today</h2>
-          <p id="sync-status" class="item-subtext hidden" role="status"></p>
-          <div id="quick-log-list"></div>
-          <div id="series-empty-state" class="empty-state hidden">
-            <p>Nothing to log yet. Start with water, or create your own series in Config.</p>
-            <button type="button" id="add-water-btn" class="btn chip-btn mt-4">💧 Add Water</button>
-          </div>
-        </div>
+      <header class="page-head">
+        <h1 id="quick-log-title">Today</h1>
+        <p id="sync-status" class="subtitle hidden" role="status"></p>
+      </header>
 
-        <div class="calendar-side">
-          <div class="glass-card section-card">
-            <div class="month-header">
-              <h2 id="month-title"></h2>
-              <button type="button" id="month-today" class="btn outline-btn">Today</button>
-              <button type="button" id="month-prev" class="btn outline-btn" aria-label="Previous month">‹</button>
-              <button type="button" id="month-next" class="btn outline-btn" aria-label="Next month">›</button>
-            </div>
-            <div class="weekday-row" aria-hidden="true">
-              <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
-            </div>
-            <div id="month-grid" class="month-grid"></div>
-          </div>
+      <div id="quick-log-list" class="tiles"></div>
+      <div id="series-empty-state" class="empty-state hidden">
+        <p>Nothing to log yet. Start with water, or create your own series in Config.</p>
+        <button type="button" id="add-water-btn" class="btn primary-btn">Add Water</button>
+      </div>
 
-          <div class="glass-card section-card">
-            <h2 id="day-title"></h2>
-            <div id="day-empty-state" class="empty-state hidden">Nothing logged on this day.</div>
-            <ul id="day-list" class="simple-list day-list"></ul>
+      <div class="split calendar-split">
+        <section class="panel">
+          <div class="month-header">
+            <h2 id="month-title"></h2>
+            <button type="button" id="month-today" class="btn quiet-btn">Today</button>
+            <button type="button" id="month-prev" class="btn quiet-btn square" aria-label="Previous month"><svg class="icon"><use href="#i-left"/></svg></button>
+            <button type="button" id="month-next" class="btn quiet-btn square" aria-label="Next month"><svg class="icon"><use href="#i-right"/></svg></button>
           </div>
-        </div>
+          <div class="weekday-row" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+          </div>
+          <div id="month-grid" class="month-grid"></div>
+        </section>
+
+        <section class="panel">
+          <h2 id="day-title"></h2>
+          <div id="day-empty-state" class="empty-state hidden"></div>
+          <ul id="day-list" class="timeline"></ul>
+        </section>
       </div>
     </div>
 
     <!-- Tracker Screen (/debt-tracker) -->
     <div id="tracker-screen" class="screen hidden">
+      <header class="page-head"><h1>Finance</h1></header>
       <p class="offline-note empty-state hidden">You are offline. Finance needs internet, but you can still log on the Calendar.</p>
-      <div class="dashboard-grid needs-online">
-        
-        <!-- Credit Cards Section -->
-        <div class="glass-card section-card">
-          <div class="section-header">
-            <h2>Credit Cards</h2>
-          </div>
-          
-          <!-- Quick Add Bill -->
-          <div class="quick-add-container">
-            <form id="add-cc-bill-form" class="clean-form">
-              <select id="cc-select" required>
-                <option value="" disabled selected>Card</option>
-                <!-- Injected via JS -->
-              </select>
-              <input type="number" id="cc-bill-amount" step="0.01" required placeholder="Amount (₹)">
-              <button type="submit" class="btn primary-btn btn-icon">✔</button>
-            </form>
-          </div>
+      <div class="split needs-online">
 
-          <!-- Active Bills -->
-          <div class="list-container mt-4">
-            <h3 class="list-title">Active Bills: <span id="cc-total-amount">₹0.00</span></h3>
-            <div id="cc-empty-state" class="empty-state hidden">No active bills!</div>
-            <ul id="cc-list" class="item-list">
-              <!-- Injected via JS -->
-            </ul>
+        <!-- Credit Cards Section -->
+        <section class="panel">
+          <div class="money-head">
+            <h2>Credit card bills</h2>
+            <span id="cc-total-amount" class="big-number">₹0.00</span>
           </div>
-        </div>
+          <form id="add-cc-bill-form" class="inline-form">
+            <select id="cc-select" required aria-label="Card">
+              <option value="" disabled selected>Card</option>
+            </select>
+            <input type="number" id="cc-bill-amount" step="0.01" required placeholder="₹ Amount" aria-label="Bill amount">
+            <button type="submit" class="btn primary-btn">Add</button>
+          </form>
+          <div id="cc-empty-state" class="empty-state hidden">No active bills.</div>
+          <ul id="cc-list" class="item-list"></ul>
+        </section>
 
         <!-- Personal Deals Section -->
-        <div class="glass-card section-card">
-          <div class="section-header">
-            <h2>Personal Deals</h2>
+        <section class="panel">
+          <div class="money-head">
+            <h2>Personal deals</h2>
+            <span id="deals-total-amount" class="big-number">₹0.00</span>
           </div>
-
-          <!-- Quick Add Deal -->
-          <div class="quick-add-container">
-            <form id="add-deal-form" class="deal-inline-form">
-              <select id="person-select" required class="deal-name">
-                <option value="" disabled selected>Person</option>
-                <!-- Injected via JS -->
-              </select>
-              <div class="amount-toggle-group">
-                <button type="button" id="deal-type-btn" class="toggle-btn given" data-type="given" title="Toggle Given(+)/Taken(-)">+</button>
-                <input type="number" id="deal-amount" step="0.01" required placeholder="Amount (₹)" class="deal-amount">
-              </div>
-              <input type="text" id="deal-remarks" placeholder="Remarks" class="deal-remarks">
-              <button type="submit" class="btn primary-btn btn-icon deal-submit">✔</button>
-            </form>
-          </div>
-
-          <!-- Active Deals -->
-          <div class="list-container mt-4">
-            <h3 class="list-title">Active Deals: <span id="deals-total-amount">₹0.00</span></h3>
-            <div id="deals-empty-state" class="empty-state hidden">No active deals!</div>
-            <ul id="deals-list" class="item-list">
-              <!-- Injected via JS -->
-            </ul>
-          </div>
-        </div>
+          <form id="add-deal-form" class="inline-form deal-form">
+            <select id="person-select" required aria-label="Person">
+              <option value="" disabled selected>Person</option>
+            </select>
+            <div class="amount-toggle-group">
+              <button type="button" id="deal-type-btn" class="toggle-btn given" data-type="given" title="Toggle Given(+)/Taken(-)">+</button>
+              <input type="number" id="deal-amount" step="0.01" required placeholder="₹ Amount" aria-label="Deal amount">
+            </div>
+            <input type="text" id="deal-remarks" placeholder="Remarks" aria-label="Remarks">
+            <button type="submit" class="btn primary-btn">Add</button>
+          </form>
+          <div id="deals-empty-state" class="empty-state hidden">No active deals.</div>
+          <ul id="deals-list" class="item-list"></ul>
+        </section>
       </div>
     </div>
 
     <!-- Config Screen (/config) -->
     <div id="config-screen" class="screen hidden">
+      <header class="page-head"><h1>Config</h1></header>
       <p class="offline-note empty-state hidden">You are offline. Log series can be changed, cards and people need internet.</p>
-      <div class="dashboard-grid">
-        
-        <!-- Manage Log Series -->
-        <div class="glass-card section-card">
-          <h2>Manage Log Series</h2>
+
+      <!-- Manage Log Series -->
+      <section class="panel split-panel">
+        <form id="config-series-form">
+          <h2>Log series</h2>
           <p class="subtitle">Things you log on the calendar. Saving an existing name updates it.</p>
-          <form id="config-series-form" class="stacked-form">
-            <div class="input-group">
+          <div class="field-row">
+            <div class="input-group grow">
               <label for="config-series-name">Name</label>
               <input type="text" id="config-series-name" required maxlength="40" placeholder="e.g. Water">
             </div>
             <div class="input-group">
               <label for="config-series-emoji">Emoji</label>
-              <input type="text" id="config-series-emoji" maxlength="12" placeholder="e.g. 💧">
+              <input type="text" id="config-series-emoji" maxlength="12" placeholder="💧">
             </div>
-            <div class="input-group">
-              <label for="config-series-unit">Unit (leave empty to just count)</label>
-              <input type="text" id="config-series-unit" maxlength="12" placeholder="e.g. ml">
-            </div>
-            <div class="input-group">
-              <label for="config-series-amounts">One-tap amounts, comma separated</label>
-              <input type="text" id="config-series-amounts" placeholder="e.g. 250, 500">
-            </div>
-            <div class="input-group">
-              <label for="config-series-goal">Daily goal (optional)</label>
-              <input type="number" id="config-series-goal" min="0" step="any" placeholder="e.g. 2500">
-            </div>
-            <button type="submit" class="btn primary-btn">Save Series</button>
-          </form>
-
-          <div class="config-list-container mt-4">
-            <h3>Saved Series</h3>
-            <ul id="config-series-list" class="simple-list"></ul>
           </div>
-        </div>
-
-        <!-- Manage Credit Cards -->
-        <div class="glass-card section-card needs-online">
-          <h2>Manage Credit Cards</h2>
-          <form id="config-cc-form" class="stacked-form">
+          <div class="field-row">
+            <div class="input-group grow">
+              <label for="config-series-amounts">One-tap amounts</label>
+              <input type="text" id="config-series-amounts" placeholder="250, 500">
+            </div>
             <div class="input-group">
-              <label>Card Name</label>
+              <label for="config-series-unit">Unit</label>
+              <input type="text" id="config-series-unit" maxlength="12" placeholder="ml">
+            </div>
+            <div class="input-group">
+              <label for="config-series-goal">Daily goal</label>
+              <input type="number" id="config-series-goal" min="0" step="any" placeholder="2500">
+            </div>
+          </div>
+          <p class="hint">Leave the unit empty to just count. The goal is optional.</p>
+          <fieldset class="swatches">
+            <legend>Colour</legend>
+            <label class="c-blue"><input type="radio" name="series-color" value="blue" checked aria-label="Blue"></label>
+            <label class="c-coral"><input type="radio" name="series-color" value="coral" aria-label="Coral"></label>
+            <label class="c-green"><input type="radio" name="series-color" value="green" aria-label="Green"></label>
+            <label class="c-yellow"><input type="radio" name="series-color" value="yellow" aria-label="Yellow"></label>
+            <label class="c-violet"><input type="radio" name="series-color" value="violet" aria-label="Violet"></label>
+            <label class="c-pink"><input type="radio" name="series-color" value="pink" aria-label="Pink"></label>
+          </fieldset>
+          <button type="submit" class="btn primary-btn">Save series</button>
+        </form>
+        <div>
+          <h3>Saved series</h3>
+          <ul id="config-series-list" class="simple-list"></ul>
+        </div>
+      </section>
+
+      <div class="split">
+        <!-- Manage Credit Cards -->
+        <section class="panel needs-online">
+          <h2>Credit cards</h2>
+          <form id="config-cc-form">
+            <div class="input-group">
+              <label for="config-cc-name">Card name</label>
               <input type="text" id="config-cc-name" required placeholder="e.g. Amazon Pay">
             </div>
-            <div class="input-group">
-              <label>Bank</label>
-              <input type="text" id="config-cc-bank" required placeholder="e.g. ICICI">
+            <div class="field-row">
+              <div class="input-group grow">
+                <label for="config-cc-bank">Bank</label>
+                <input type="text" id="config-cc-bank" required placeholder="e.g. ICICI">
+              </div>
+              <div class="input-group">
+                <label for="config-cc-due">Due day</label>
+                <input type="number" id="config-cc-due" min="1" max="31" required placeholder="15">
+              </div>
             </div>
-            <div class="input-group">
-              <label>Due Date (Day of Month)</label>
-              <input type="number" id="config-cc-due" min="1" max="31" required placeholder="e.g. 15">
-            </div>
-            <button type="submit" class="btn primary-btn">Add Credit Card</button>
+            <button type="submit" class="btn primary-btn">Add card</button>
           </form>
-          
-          <div class="config-list-container mt-4">
-            <h3>Saved Cards</h3>
-            <ul id="config-cc-list" class="simple-list"></ul>
-          </div>
-        </div>
+          <ul id="config-cc-list" class="simple-list"></ul>
+        </section>
 
         <!-- Manage People -->
-        <div class="glass-card section-card needs-online">
-          <h2>Manage People</h2>
-          <form id="config-person-form" class="stacked-form">
+        <section class="panel needs-online">
+          <h2>People</h2>
+          <form id="config-person-form">
             <div class="input-group">
-              <label>Person Name</label>
+              <label for="config-person-name">Name</label>
               <input type="text" id="config-person-name" required placeholder="e.g. John Doe">
             </div>
-            <button type="submit" class="btn primary-btn">Add Person</button>
+            <button type="submit" class="btn primary-btn">Add person</button>
           </form>
-          
-          <div class="config-list-container mt-4">
-            <h3>Saved People</h3>
-            <ul id="config-person-list" class="simple-list"></ul>
-          </div>
-        </div>
+          <ul id="config-person-list" class="simple-list"></ul>
+        </section>
       </div>
+
+      <button type="button" id="logout-btn" class="btn quiet-btn logout">Log out</button>
     </div>
 
-  </div>
+  </main>
 
   <div id="toast" class="toast hidden" role="status"></div>
 

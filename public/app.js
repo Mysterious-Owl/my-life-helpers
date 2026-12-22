@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getDatabase, ref, push, onValue, remove, update } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
-import { startLogs, stopLogs } from "/logs.js";
+import { startLogs, stopLogs, showToast } from "/logs.js";
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -118,7 +118,7 @@ function handleRoute() {
 document.querySelectorAll('.nav-link').forEach(link => {
   link.addEventListener('click', (e) => {
     e.preventDefault();
-    navigateTo(e.target.getAttribute('href'));
+    navigateTo(link.getAttribute('href'));
   });
 });
 window.addEventListener('popstate', handleRoute);
@@ -367,32 +367,14 @@ function renderCcTransactions(data) {
     
     const li = document.createElement('li');
     li.innerHTML = `
-      <div class="paid-overlay">✔</div>
-      <div class="item-row">
-        <span class="item-name ${textClass}">${escapeHtml(card.name)} - ${escapeHtml(card.bank)}</span>
-        <span class="item-amount ${textClass}">${formatINR(txn.amount)}</span>
+      ${paidButton(`Mark ${card.name} bill paid`)}
+      <div class="item-main">
+        <div class="item-name">${escapeHtml(card.name)}</div>
+        <div class="item-subtext ${textClass}">${escapeHtml(card.bank)}, due ${dateStr}</div>
       </div>
-      <div class="item-row">
-        <span class="item-subtext ${textClass}">${dateStr}</span>
-      </div>
+      <span class="item-amount">${formatINR(txn.amount)}</span>
     `;
-    
-    // Click logic for marking paid
-    li.addEventListener('click', async (e) => {
-      const isTouch = window.matchMedia("(hover: none)").matches;
-      if (isTouch) {
-        if (!li.classList.contains('show-overlay')) {
-          document.querySelectorAll('.item-list li').forEach(el => el.classList.remove('show-overlay'));
-          li.classList.add('show-overlay');
-          return;
-        }
-      }
-      
-      await update(ref(db, `users/${currentUser.uid}/transactions/creditCards/${id}`), {
-        isPaid: true,
-        datePaid: new Date().toISOString()
-      });
-    });
+    li.querySelector('.paid-btn').addEventListener('click', () => markPaid('creditCards', id, `${card.name} bill`));
     
     ccList.appendChild(li);
   });
@@ -433,32 +415,14 @@ function renderDealsTransactions(data) {
     
     const li = document.createElement('li');
     li.innerHTML = `
-      <div class="paid-overlay">✔</div>
-      <div class="item-row">
-        <span class="item-name">${escapeHtml(person.name)}</span>
-        <span class="item-amount ${amountClass}">${sign}${formatINR(txn.amount)}</span>
+      ${paidButton(`Settle deal with ${person.name}`)}
+      <div class="item-main">
+        <div class="item-name">${escapeHtml(person.name)}</div>
+        <div class="item-subtext">${escapeHtml(txn.remarks || 'No remarks')}</div>
       </div>
-      <div class="item-row">
-        <span class="item-subtext">${escapeHtml(txn.remarks || 'No remarks')}</span>
-      </div>
+      <span class="item-amount ${amountClass}">${sign}${formatINR(txn.amount)}</span>
     `;
-    
-    // Click logic for marking paid
-    li.addEventListener('click', async (e) => {
-      const isTouch = window.matchMedia("(hover: none)").matches;
-      if (isTouch) {
-        if (!li.classList.contains('show-overlay')) {
-          document.querySelectorAll('.item-list li').forEach(el => el.classList.remove('show-overlay'));
-          li.classList.add('show-overlay');
-          return;
-        }
-      }
-      
-      await update(ref(db, `users/${currentUser.uid}/transactions/personalDeals/${id}`), {
-        isPaid: true,
-        datePaid: new Date().toISOString()
-      });
-    });
+    li.querySelector('.paid-btn').addEventListener('click', () => markPaid('personalDeals', id, `Deal with ${person.name}`));
     
     dealsList.appendChild(li);
   });
@@ -474,13 +438,15 @@ function renderDealsTransactions(data) {
   }
 }
 
-// Remove mobile overlay if clicked outside
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('.item-list li')) {
-    document.querySelectorAll('.item-list li').forEach(el => el.classList.remove('show-overlay'));
-  }
-});
+function paidButton(label) {
+  return `<button type="button" class="paid-btn" aria-label="${escapeHtml(label)}" title="Mark as paid"><svg class="icon"><use href="#i-check"/></svg></button>`;
+}
 
+async function markPaid(kind, id, label) {
+  const txnRef = ref(db, `users/${currentUser.uid}/transactions/${kind}/${id}`);
+  await update(txnRef, { isPaid: true, datePaid: new Date().toISOString() });
+  showToast(`${label} marked paid`, () => update(txnRef, { isPaid: false, datePaid: null }));
+}
 
 // --- Offline ---
 // Finance data is not stored on the device, so lock it rather than show an

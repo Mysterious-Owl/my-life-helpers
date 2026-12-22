@@ -2,7 +2,7 @@ import { ref, push, set, onValue, query, orderByKey, startAt, endAt } from "http
 import { readCache, writeCache, clearCache, enqueue, dequeue, queuedWrites } from "/log-store.js";
 
 // Data layout (under users/{uid}/logs):
-//   series/{slug}              { name, emoji, unit, amounts: [250, 500], goal, archived }
+//   series/{slug}              { name, emoji, unit, amounts: [250, 500], goal, color, archived }
 //   entries/{YYYY-MM-DD}/{id}  { seriesId, amount, at }
 // Entries are keyed by local day so a month is a single key-range query.
 //
@@ -55,10 +55,23 @@ const formatAmount = (n, unit) => unit ? `${formatNumber(n)} ${unit}` : `${forma
 // The name doubles as the database key; strip characters Firebase forbids in keys.
 const slugify = (name) => name.trim().toLowerCase().replace(/[.#$\[\]\/\s\x00-\x1f\x7f]+/g, '-');
 
+// The Android widget uses the same names and the same fallback (see Store.kt).
+const COLORS = ['blue', 'coral', 'green', 'yellow', 'violet', 'pink'];
+function colorOf(id) {
+  const chosen = series[id]?.color;
+  if (COLORS.includes(chosen)) return chosen;
+  if (id === 'water') return 'blue';
+  return COLORS[[...id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % COLORS.length];
+}
+
+const totalFor = (day, id) => dayEntries(day)
+  .filter(([, e]) => e.seriesId === id)
+  .reduce((sum, [, e]) => sum + e.amount, 0);
+
 const activeSeries = () => Object.entries(series).filter(([, s]) => !s.archived);
 const dayEntries = (key) => Object.entries(entriesByDay[key] || {});
 
-function showToast(message, onUndo) {
+export function showToast(message, onUndo) {
   const toast = $('toast');
   toast.replaceChildren(el('span', { textContent: message }));
   if (onUndo) {
@@ -245,7 +258,7 @@ function renderCalendarScreen() {
 
 function renderQuickLog() {
   const day = activeDay();
-  $('quick-log-title').textContent = `Log for ${dayLabel(day)}`;
+  $('quick-log-title').textContent = dayLabel(day);
   const list = activeSeries();
   $('series-empty-state').classList.toggle('hidden', list.length > 0 || !server.series);
 
@@ -258,16 +271,15 @@ function renderQuickLog() {
   }
 
   for (const [id, s] of list) {
-    const total = dayEntries(day)
-      .filter(([, e]) => e.seriesId === id)
-      .reduce((sum, [, e]) => sum + e.amount, 0);
-    const { status, fill } = quickLogCards[id];
-    status.textContent = s.goal
-      ? `${formatNumber(total)} / ${formatAmount(s.goal, s.unit)}`
-      : formatAmount(total, s.unit);
+    const total = totalFor(day, id);
+    const { number, target, fill } = quickLogCards[id];
+    number.textContent = formatNumber(total);
+    if (!s.goal) target.textContent = s.unit || 'times';
+    else if (total >= s.goal) target.textContent = `Goal of ${formatAmount(s.goal, s.unit)} reached`;
+    else target.textContent = `of ${formatAmount(s.goal, s.unit)}`;
     if (fill) {
-      fill.style.width = `${Math.min(100, (total / s.goal) * 100)}%`;
-      fill.classList.toggle('done', total >= s.goal);
+      fill.style.height = `${Math.min(100, (total / s.goal) * 100)}%`;
+      fill.classList.toggle('empty', total === 0);
     }
   }
 }
@@ -275,17 +287,17 @@ function renderQuickLog() {
 function buildQuickLogCards(list) {
   quickLogCards = {};
   $('quick-log-list').replaceChildren(...list.map(([id, s]) => {
-    const status = el('span', { className: 'item-subtext' });
+    const number = el('div', { className: 'series-total' });
+    const target = el('div', { className: 'series-target' });
     const fill = s.goal ? el('div', { className: 'progress-fill' }) : null;
-    quickLogCards[id] = { status, fill };
-    const card = el('div', { className: 'series-card' },
-      el('div', { className: 'item-row' },
-        el('span', { className: 'item-name', textContent: `${s.emoji} ${s.name}` }),
-        status
-      )
+    quickLogCards[id] = { number, target, fill };
+    const card = el('section', { className: `series-card c-${colorOf(id)}` },
+      el('h2', { className: 'series-name', textContent: `${s.emoji} ${s.name}` }),
+      number,
+      target
     );
 
-    if (fill) card.append(el('div', { className: 'progress' }, fill));
+    if (fill) card.append(fill);
 
     const buttons = s.amounts.map((amount) => {
       const btn = el('button', { type: 'button', className: 'btn chip-btn', textContent: `+${formatAmount(amount, s.unit)}` });
@@ -318,7 +330,7 @@ function renderMonth() {
   const cells = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const key = `${viewMonth}-${pad(d)}`;
-    const ids = [...new Set(dayEntries(key).map(([, e]) => e.seriesId))];
+    const ids = [...new Set(dayEntries(key).map(([, e]) => e.seriesId))].sort();
     const names = ids.map((id) => series[id]?.name || id);
     const cell = el('button', {
       type: 'button',
@@ -327,8 +339,14 @@ function renderMonth() {
       ariaLabel: `${d} ${names.length ? `, logged ${names.join(', ')}` : ''}`,
       ariaPressed: String(key === activeDay())
     },
-      el('span', { textContent: d }),
-      el('span', { className: 'day-marks', textContent: ids.slice(0, 3).map((id) => series[id]?.emoji || '•').join('') })
+      el('span', { className: 'day-number', textContent: d }),
+      el('span', { className: 'day-marks' }, ...ids.slice(0, 5).map((id) => {
+        // Bar height shows how much of that day's goal was reached.
+        const goal = series[id]?.goal;
+        const bar = el('i', { className: `c-${colorOf(id)}` });
+        bar.style.height = `${goal ? Math.max(20, Math.min(100, (totalFor(key, id) / goal) * 100)) : 100}%`;
+        return bar;
+      }))
     );
     cell.classList.toggle('today', key === today);
     cell.classList.toggle('selected', key === activeDay());
@@ -343,7 +361,7 @@ function renderMonth() {
 function renderDay() {
   const day = activeDay();
   const entries = dayEntries(day).sort(([, a], [, b]) => b.at.localeCompare(a.at));
-  $('day-title').textContent = `What happened: ${dayLabel(day)}`;
+  $('day-title').textContent = `Logged ${day === todayKey() ? 'today' : dayLabel(day)}`;
   $('day-empty-state').textContent = server.entries
     ? 'Nothing logged on this day.'
     : navigator.onLine ? 'Loading…' : 'This month is not on this device yet. Go online to load it.';
@@ -357,9 +375,11 @@ function renderDay() {
       const path = `entries/${day}/${id}`;
       if (save(path, null)) showToast('Entry deleted', () => save(path, entry));
     });
-    return el('li', {},
-      el('span', { className: 'item-subtext entry-time', textContent: time }),
-      el('span', { className: 'entry-name', textContent: `${s.emoji} ${s.name}` }),
+    return el('li', { className: `c-${colorOf(entry.seriesId)}` },
+      el('div', { className: 'entry-main' },
+        el('div', { className: 'entry-name', textContent: `${s.emoji} ${s.name}` }),
+        el('div', { className: 'entry-time', textContent: time })
+      ),
       el('strong', { textContent: formatAmount(entry.amount, s.unit) }),
       del
     );
@@ -376,6 +396,7 @@ function renderSeriesConfig() {
       $('config-series-unit').value = s.unit;
       $('config-series-amounts').value = s.amounts.join(', ');
       $('config-series-goal').value = s.goal || '';
+      document.querySelector(`input[name="series-color"][value="${colorOf(id)}"]`).checked = true;
       $('config-series-name').focus();
     });
     const del = el('button', { type: 'button', className: 'text-btn danger', textContent: 'Remove' });
@@ -384,7 +405,9 @@ function renderSeriesConfig() {
         save(`series/${id}`, { ...s, archived: true });
       }
     });
-    return el('li', {}, el('span', { textContent: `${s.emoji} ${s.name}` }), el('span', { className: 'row-actions' }, edit, del));
+    return el('li', { className: `c-${colorOf(id)}` },
+      el('span', {}, el('span', { className: 'series-dot' }), `${s.emoji} ${s.name}`),
+      el('span', { className: 'row-actions' }, edit, del));
   }));
 }
 
@@ -404,7 +427,8 @@ $('config-series-form').addEventListener('submit', (e) => {
     emoji: $('config-series-emoji').value.trim() || '📌',
     unit: $('config-series-unit').value.trim(),
     amounts: amounts.length ? amounts : [1],
-    goal: goal > 0 ? goal : null
+    goal: goal > 0 ? goal : null,
+    color: form.elements['series-color'].value
   });
   if (saved) {
     form.reset();
@@ -413,7 +437,7 @@ $('config-series-form').addEventListener('submit', (e) => {
 });
 
 $('add-water-btn').addEventListener('click', () => {
-  if (uid) saveSeries({ name: 'Water', emoji: '💧', unit: 'ml', amounts: [250, 500], goal: 2500 });
+  if (uid) saveSeries({ name: 'Water', emoji: '💧', unit: 'ml', amounts: [250, 500], goal: 2500, color: 'blue' });
 });
 $('month-prev').addEventListener('click', () => shiftMonth(-1));
 $('month-next').addEventListener('click', () => shiftMonth(1));
