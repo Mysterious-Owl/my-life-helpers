@@ -2,7 +2,7 @@
   "id": "/",
   "name": "My Life Helpers",
   "short_name": "Life Helpers",
-  "description": "Calendar, daily logging and finance tracking",
+  "description": "Calendar, daily logging, card bills and money with people",
   "start_url": "/calendar",
   "scope": "/",
   "display": "standalone",
@@ -15,6 +15,6 @@
   ],
   "shortcuts": [
     { "name": "Log Water", "url": "/calendar?add=water", "icons": [{ "src": "/icon-water-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "Finance", "url": "/debt-tracker", "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+    { "name": "Cards", "url": "/cards", "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }
