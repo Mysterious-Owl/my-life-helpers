@@ -1,9 +1,11 @@
 import { ref, push, set, onValue, query, orderByKey, startAt, endAt } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { readCache, writeCache, clearCache, enqueue, dequeue, queuedWrites } from "/log-store.js";
+import { dayKey } from "/bills.js";
 
 // Data layout (under users/{uid}/logs):
-//   series/{slug}              { name, emoji, unit, amounts: [250, 500], goal, color, archived }
-//   entries/{YYYY-MM-DD}/{id}  { seriesId, amount, at }
+//   series/{slug}              { name, emoji, unit, amounts: [250, 500], goal, color, askAmount, askTime, archived }
+//   entries/{YYYY-MM-DD}/{id}  { seriesId, amount, at }, or for a paid bill or settled deal
+//                              { payment: "creditCards/{id}", title, amount, at }
 // Entries are keyed by local day so a month is a single key-range query.
 //
 // Every write goes to an on-device queue first and is shown immediately, then
@@ -22,12 +24,13 @@ let pendingAdd = null;  // series id from a ?add= home-screen shortcut
 let stopSeries = null;
 let stopEntries = null;
 let toastTimer = null;
+let markUnpaid = null;    // from app.js, reverses a payment entry
+let seriesListener = null;
 let quickLogSignature = null;
 let quickLogCards = {}; // series id -> the elements that change with each entry
 
 // --- Dates ---
 const pad = (n) => String(n).padStart(2, '0');
-const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const todayKey = () => dayKey(new Date());
 const activeDay = () => selectedDay || todayKey();
 
@@ -108,6 +111,7 @@ function refresh() {
   }
   renderCalendarScreen();
   renderSeriesConfig();
+  seriesListener?.(activeSeries());
 }
 
 // While offline the Firebase SDK holds this and sends it on reconnect. If the
@@ -136,11 +140,12 @@ function save(path, value) {
 }
 
 // --- Logging ---
-function logEntry(seriesId, amount, day) {
+function logEntry(seriesId, amount, day, time) {
   const s = series[seriesId];
   const at = parseDay(day);
   const now = new Date();
-  at.setHours(now.getHours(), now.getMinutes(), now.getSeconds());
+  const [hours, minutes] = time ? time.split(':') : [now.getHours(), now.getMinutes()];
+  at.setHours(hours, minutes, time ? 0 : now.getSeconds());
 
   const path = `entries/${day}/${push(pathRef(uid, `entries/${day}`)).key}`;
   if (save(path, { seriesId, amount, at: at.toISOString() })) {
@@ -197,9 +202,14 @@ function shiftMonth(delta) {
   selectDay(key.slice(0, 7) === todayKey().slice(0, 7) ? todayKey() : key);
 }
 
-export function startLogs(database, userId) {
+export function onSeriesChange(listener) {
+  seriesListener = listener;
+}
+
+export function startLogs(database, userId, onMarkUnpaid) {
   stopLogs();
   db = database;
+  markUnpaid = onMarkUnpaid;
   uid = userId;
   selectedDay = null;
   viewMonth = todayKey().slice(0, 7);
@@ -305,14 +315,15 @@ function buildQuickLogCards(list) {
       return btn;
     });
     const input = el('input', { type: 'number', step: 'any', min: '0', required: true, placeholder: 'Other', ariaLabel: `Other amount of ${s.name}` });
-    const other = el('form', { className: 'other-form' }, input,
+    const time = s.askTime ? el('input', { type: 'time', ariaLabel: `Time of ${s.name}, empty for now` }) : null;
+    const other = el('form', { className: `other-form${time ? ' with-time' : ''}` }, input, ...(time ? [time] : []),
       el('button', { type: 'submit', className: 'btn chip-btn', textContent: '✔', ariaLabel: 'Log other amount' }));
     other.addEventListener('submit', (e) => {
       e.preventDefault();
       const amount = parseFloat(input.value);
       if (!(amount > 0)) return;
-      input.value = '';
-      logEntry(id, amount, activeDay());
+      logEntry(id, amount, activeDay(), time?.value);
+      other.reset();
     });
 
     card.append(el('div', { className: 'chip-row' }, ...buttons, other));
@@ -330,8 +341,9 @@ function renderMonth() {
   const cells = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const key = `${viewMonth}-${pad(d)}`;
-    const ids = [...new Set(dayEntries(key).map(([, e]) => e.seriesId))].sort();
-    const names = ids.map((id) => series[id]?.name || id);
+    const ids = [...new Set(dayEntries(key).map(([, e]) => e.seriesId).filter(Boolean))].sort();
+    const paid = dayEntries(key).some(([, e]) => e.payment);
+    const names = [...ids.map((id) => series[id]?.name || id), ...(paid ? ['payments'] : [])];
     const cell = el('button', {
       type: 'button',
       className: 'day-cell',
@@ -346,7 +358,7 @@ function renderMonth() {
         const bar = el('i', { className: `c-${colorOf(id)}` });
         bar.style.height = `${goal ? Math.max(20, Math.min(100, (totalFor(key, id) / goal) * 100)) : 100}%`;
         return bar;
-      }))
+      }), ...(paid ? [el('b', { textContent: '₹' })] : []))
     );
     cell.classList.toggle('today', key === today);
     cell.classList.toggle('selected', key === activeDay());
@@ -368,8 +380,8 @@ function renderDay() {
   $('day-empty-state').classList.toggle('hidden', entries.length > 0);
 
   $('day-list').replaceChildren(...entries.map(([id, entry]) => {
+    if (entry.payment) return paymentRow(entry, day);
     const s = series[entry.seriesId] || { name: entry.seriesId, emoji: '•', unit: '' };
-    const time = new Date(entry.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
     const del = el('button', { type: 'button', className: 'text-btn danger', textContent: 'Delete' });
     del.addEventListener('click', () => {
       const path = `entries/${day}/${id}`;
@@ -378,12 +390,30 @@ function renderDay() {
     return el('li', { className: `c-${colorOf(entry.seriesId)}` },
       el('div', { className: 'entry-main' },
         el('div', { className: 'entry-name', textContent: `${s.emoji} ${s.name}` }),
-        el('div', { className: 'entry-time', textContent: time })
+        el('div', { className: 'entry-time', textContent: formatTime(entry.at) })
       ),
       el('strong', { textContent: formatAmount(entry.amount, s.unit) }),
       del
     );
   }));
+}
+
+const formatTime = (at) => new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+
+function paymentRow(entry, day) {
+  const unpay = el('button', { type: 'button', className: 'text-btn danger', textContent: 'Not paid' });
+  unpay.addEventListener('click', () => {
+    if (!navigator.onLine) return showToast('Go online to change a payment.');
+    if (confirm(`${entry.title}: mark as not paid and remove from the calendar?`)) markUnpaid(entry.payment, day);
+  });
+  return el('li', { className: 'payment' },
+    el('div', { className: 'entry-main' },
+      el('div', { className: 'entry-name', textContent: entry.title }),
+      el('div', { className: 'entry-time', textContent: formatTime(entry.at) })
+    ),
+    el('strong', { textContent: entry.amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' }) }),
+    unpay
+  );
 }
 
 // --- Rendering: config screen ---
@@ -397,6 +427,8 @@ function renderSeriesConfig() {
       $('config-series-amounts').value = s.amounts.join(', ');
       $('config-series-goal').value = s.goal || '';
       document.querySelector(`input[name="series-color"][value="${colorOf(id)}"]`).checked = true;
+      $('config-series-ask-amount').checked = Boolean(s.askAmount);
+      $('config-series-ask-time').checked = Boolean(s.askTime);
       $('config-series-name').focus();
     });
     const del = el('button', { type: 'button', className: 'text-btn danger', textContent: 'Remove' });
@@ -428,7 +460,9 @@ $('config-series-form').addEventListener('submit', (e) => {
     unit: $('config-series-unit').value.trim(),
     amounts: amounts.length ? amounts : [1],
     goal: goal > 0 ? goal : null,
-    color: form.elements['series-color'].value
+    color: form.elements['series-color'].value,
+    askAmount: $('config-series-ask-amount').checked,
+    askTime: $('config-series-ask-time').checked
   });
   if (saved) {
     form.reset();

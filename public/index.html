@@ -15,7 +15,8 @@
 <body>
   <svg class="hidden">
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/></symbol>
-    <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M6 6l9.5-3v3M21 11h-5a2 2 0 000 4h5"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.500-6s6.500 2.400 6.500 6M15.500 4.800a3.500 3.500 0 010 6.400M18 14.600c2.100.800 3.500 2.700 3.500 5.400"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.8"/><circle cx="9" cy="17" r="2.8"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
@@ -27,8 +28,9 @@
     <div class="nav-brand">My Life Helpers</div>
     <div class="nav-links">
       <a href="/calendar" class="nav-link" id="nav-calendar"><svg class="icon"><use href="#i-calendar"/></svg>Calendar</a>
-      <a href="/debt-tracker" class="nav-link" id="nav-tracker"><svg class="icon"><use href="#i-wallet"/></svg>Finance</a>
-      <a href="/config" class="nav-link" id="nav-config"><svg class="icon"><use href="#i-sliders"/></svg>Config</a>
+      <a href="/cards" class="nav-link" id="nav-cards"><svg class="icon"><use href="#i-card"/></svg>Cards</a>
+      <a href="/people" class="nav-link" id="nav-people"><svg class="icon"><use href="#i-people"/></svg>People</a>
+      <a href="/config" class="nav-link" id="nav-config"><svg class="icon"><use href="#i-sliders"/></svg>Settings</a>
     </div>
   </nav>
 
@@ -64,7 +66,7 @@
 
       <div id="quick-log-list" class="tiles"></div>
       <div id="series-empty-state" class="empty-state hidden">
-        <p>Nothing to log yet. Start with water, or create your own series in Config.</p>
+        <p>Nothing to log yet. Start with water, or create your own series in Settings.</p>
         <button type="button" id="add-water-btn" class="btn primary-btn">Add Water</button>
       </div>
 
@@ -90,56 +92,90 @@
       </div>
     </div>
 
-    <!-- Tracker Screen (/debt-tracker) -->
-    <div id="tracker-screen" class="screen hidden">
-      <header class="page-head"><h1>Finance</h1></header>
-      <p class="offline-note empty-state hidden">You are offline. Finance needs internet, but you can still log on the Calendar.</p>
-      <div class="split needs-online">
-
-        <!-- Credit Cards Section -->
+    <!-- Cards Screen (/cards) -->
+    <div id="cards-screen" class="screen hidden">
+      <header class="page-head">
+        <h1 id="cc-total-amount">₹0.00</h1>
+        <p class="subtitle">Unpaid credit card bills</p>
+      </header>
+      <p class="offline-note empty-state hidden">You are offline. Bills need internet, but you can still log on the Calendar.</p>
+      <div class="split money-split needs-online">
         <section class="panel">
-          <div class="money-head">
-            <h2>Credit card bills</h2>
-            <span id="cc-total-amount" class="big-number">₹0.00</span>
-          </div>
-          <form id="add-cc-bill-form" class="inline-form">
-            <select id="cc-select" required aria-label="Card">
-              <option value="" disabled selected>Card</option>
-            </select>
-            <input type="number" id="cc-bill-amount" step="0.01" required placeholder="₹ Amount" aria-label="Bill amount">
-            <button type="submit" class="btn primary-btn">Add</button>
-          </form>
-          <div id="cc-empty-state" class="empty-state hidden">No active bills.</div>
+          <h2>Bills to pay</h2>
+          <div id="cc-empty-state" class="empty-state hidden">Nothing to pay.</div>
           <ul id="cc-list" class="item-list"></ul>
         </section>
+        <div class="stack">
+          <section id="cc-missing" class="panel notice hidden">
+            <h2>Bills not added yet</h2>
+            <ul id="cc-missing-list" class="simple-list"></ul>
+          </section>
+          <section class="panel">
+            <h2>Add a bill</h2>
+            <form id="add-cc-bill-form">
+              <div class="input-group">
+                <label for="cc-select">Card</label>
+                <select id="cc-select" required></select>
+              </div>
+              <div class="field-row">
+                <div class="input-group">
+                  <label for="cc-bill-amount">Amount</label>
+                  <input type="number" id="cc-bill-amount" step="0.01" inputmode="decimal" required placeholder="₹">
+                </div>
+                <div class="input-group">
+                  <label for="cc-bill-due">Due date</label>
+                  <input type="date" id="cc-bill-due" required>
+                </div>
+              </div>
+              <button type="submit" class="btn primary-btn">Add bill</button>
+            </form>
+            <p id="cc-undated" class="hint undated hidden"></p>
+          </section>
+        </div>
+      </div>
+    </div>
 
-        <!-- Personal Deals Section -->
+    <!-- People Screen (/people) -->
+    <div id="people-screen" class="screen hidden">
+      <header class="page-head">
+        <h1 id="deals-total-amount">₹0.00</h1>
+        <p id="deals-total-label" class="subtitle">You are owed, net</p>
+      </header>
+      <p class="offline-note empty-state hidden">You are offline. Deals need internet, but you can still log on the Calendar.</p>
+      <div class="split money-split needs-online">
         <section class="panel">
-          <div class="money-head">
-            <h2>Personal deals</h2>
-            <span id="deals-total-amount" class="big-number">₹0.00</span>
-          </div>
-          <form id="add-deal-form" class="inline-form deal-form">
-            <select id="person-select" required aria-label="Person">
-              <option value="" disabled selected>Person</option>
-            </select>
-            <div class="amount-toggle-group">
-              <button type="button" id="deal-type-btn" class="toggle-btn given" data-type="given" title="Toggle Given(+)/Taken(-)">+</button>
-              <input type="number" id="deal-amount" step="0.01" required placeholder="₹ Amount" aria-label="Deal amount">
-            </div>
-            <input type="text" id="deal-remarks" placeholder="Remarks" aria-label="Remarks">
-            <button type="submit" class="btn primary-btn">Add</button>
-          </form>
-          <div id="deals-empty-state" class="empty-state hidden">No active deals.</div>
+          <h2>Open deals</h2>
+          <div id="deals-empty-state" class="empty-state hidden">All settled.</div>
           <ul id="deals-list" class="item-list"></ul>
+        </section>
+        <section class="panel">
+          <h2>Add a deal</h2>
+          <form id="add-deal-form">
+            <div class="input-group">
+              <label for="person-select">Person</label>
+              <select id="person-select" required></select>
+            </div>
+            <div class="input-group">
+              <label for="deal-amount">Amount: + you gave, − you took</label>
+              <div class="amount-toggle-group">
+                <button type="button" id="deal-type-btn" class="toggle-btn given" data-type="given" title="Given (+)">+</button>
+                <input type="number" id="deal-amount" step="0.01" inputmode="decimal" required placeholder="₹">
+              </div>
+            </div>
+            <div class="input-group">
+              <label for="deal-remarks">Remarks</label>
+              <input type="text" id="deal-remarks" placeholder="e.g. Dinner">
+            </div>
+            <button type="submit" class="btn primary-btn">Add deal</button>
+          </form>
         </section>
       </div>
     </div>
 
     <!-- Config Screen (/config) -->
     <div id="config-screen" class="screen hidden">
-      <header class="page-head"><h1>Config</h1></header>
-      <p class="offline-note empty-state hidden">You are offline. Log series can be changed, cards and people need internet.</p>
+      <header class="page-head"><h1>Settings</h1></header>
+      <p class="offline-note empty-state hidden">You are offline. Log series can be changed, the rest needs internet.</p>
 
       <!-- Manage Log Series -->
       <section class="panel split-panel">
@@ -180,6 +216,12 @@
             <label class="c-violet"><input type="radio" name="series-color" value="violet" aria-label="Violet"></label>
             <label class="c-pink"><input type="radio" name="series-color" value="pink" aria-label="Pink"></label>
           </fieldset>
+          <fieldset class="checks">
+            <legend>When tapped on the 8-button widget</legend>
+            <label><input type="checkbox" id="config-series-ask-amount"> Ask how much</label>
+            <label><input type="checkbox" id="config-series-ask-time"> Ask what time</label>
+          </fieldset>
+          <p class="hint">With neither ticked, a tap logs the first one-tap amount straight away.</p>
           <button type="submit" class="btn primary-btn">Save series</button>
         </form>
         <div>
@@ -188,7 +230,37 @@
         </div>
       </section>
 
-      <div class="split">
+      <div class="split settings-split">
+        <!-- Android widgets -->
+        <section class="panel needs-online">
+          <h2>8-button widget</h2>
+          <p class="subtitle">Choose what each button on your phone's home screen logs.</p>
+          <div id="quick-buttons" class="quick-buttons"></div>
+          <div id="add-widgets" class="button-row hidden">
+            <button type="button" id="add-quick-widget" class="btn primary-btn">Add 8-button widget</button>
+            <button type="button" id="add-single-widget" class="btn quiet-btn">Add single series widget</button>
+          </div>
+          <p id="get-app-note" class="hint hidden">Widgets, notifications and the bill alarm need the My Life Helpers Android app.</p>
+        </section>
+
+        <!-- Bill reminders -->
+        <section class="panel needs-online">
+          <h2>Bill reminders</h2>
+          <form id="config-reminders-form">
+            <div class="field-row">
+              <div class="input-group">
+                <label for="config-grace">Grace days after due date</label>
+                <input type="number" id="config-grace" min="0" max="20" required>
+              </div>
+              <div class="input-group">
+                <label for="config-alarm">Alarm on last grace day</label>
+                <input type="time" id="config-alarm" required>
+              </div>
+            </div>
+          </form>
+          <p class="hint">The Android app also notifies you each morning if a bill is past its due date, or not added 3 days after its bill date.</p>
+        </section>
+
         <!-- Manage Credit Cards -->
         <section class="panel needs-online">
           <h2>Credit cards</h2>
@@ -203,11 +275,15 @@
                 <input type="text" id="config-cc-bank" required placeholder="e.g. ICICI">
               </div>
               <div class="input-group">
+                <label for="config-cc-bill">Bill day</label>
+                <input type="number" id="config-cc-bill" min="1" max="31" required placeholder="5">
+              </div>
+              <div class="input-group">
                 <label for="config-cc-due">Due day</label>
-                <input type="number" id="config-cc-due" min="1" max="31" required placeholder="15">
+                <input type="number" id="config-cc-due" min="1" max="31" required placeholder="25">
               </div>
             </div>
-            <button type="submit" class="btn primary-btn">Add card</button>
+            <button type="submit" id="config-cc-submit" class="btn primary-btn">Add card</button>
           </form>
           <ul id="config-cc-list" class="simple-list"></ul>
         </section>

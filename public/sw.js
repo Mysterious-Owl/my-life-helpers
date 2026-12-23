@@ -1,12 +1,12 @@
 // Lets the app open without internet. Our own files are network-first, so a
 // deploy shows up on the next load; the cache is only used when offline or slow.
-const CACHE = 'shell-v1';
+const CACHE = 'shell-v2';
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Keep the version in step with the imports in app.js and logs.js.
 const FIREBASE = 'https://www.gstatic.com/firebasejs/10.12.0';
 const SHELL = [
-  '/index.html', '/style.css', '/app.js', '/logs.js', '/log-store.js', '/manifest.webmanifest',
+  '/index.html', '/style.css', '/app.js', '/logs.js', '/log-store.js', '/bills.js', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/icon-water-192.png',
   `${FIREBASE}/firebase-app.js`, `${FIREBASE}/firebase-auth.js`, `${FIREBASE}/firebase-database.js`
 ];
