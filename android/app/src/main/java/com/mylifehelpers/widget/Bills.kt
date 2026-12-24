@@ -9,6 +9,7 @@ import java.time.ZoneId
 
 /** The same bill date rules as public/bills.js. Keep the two in step. */
 object BillDates {
+    /** Only for the reminder to add a bill. The website lists it from its bill date. */
     const val ADD_BILL_WITHIN_DAYS = 3L
 
     // The 31st becomes the 30th or 28th where needed.

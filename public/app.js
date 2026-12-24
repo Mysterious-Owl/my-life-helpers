@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/fireba
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getDatabase, ref, push, onValue, remove, update, set } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { startLogs, stopLogs, showToast, onSeriesChange, colorOf, todayTotal, describeAmount, logToday, showToday } from "/logs.js";
-import { dayKey, addDays, daysBetween, billDates, newBillDates, missingBill } from "/bills.js";
+import { dayKey, addDays, daysBetween, billDates, newBillDates, expectedBill } from "/bills.js";
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -451,16 +451,20 @@ function unpaidBills() {
   }).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 }
 
-// Statements that should have been added by now
-function missingBills() {
+// Statements that are out but were not added: due like any bill, amount unknown.
+function expectedBills() {
   if (!billsLoaded) return [];
   const today = dayKey(new Date());
-  return Object.entries(creditCards)
-    .map(([id, card]) => ({ id, card, billDate: missingBill(id, card, Object.values(bills), today) }))
-    .filter(({ billDate }) => billDate);
+  return Object.entries(creditCards).flatMap(([cardId, card]) => {
+    const dates = expectedBill(cardId, card, Object.values(bills), today);
+    return dates ? [{ cardId, card, ...dates }] : [];
+  });
 }
 
-function billRow({ id, bill, card, dueDate }) {
+const allDue = () => [...unpaidBills(), ...expectedBills()].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+function billRow(due) {
+  const { id, bill, card, dueDate } = due;
   const today = dayKey(new Date());
   const daysLeft = daysBetween(today, dueDate);
   const graceEnd = addDays(dueDate, reminders.graceDays);
@@ -478,45 +482,42 @@ function billRow({ id, bill, card, dueDate }) {
       <div class="item-name">${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(card.bank)}</span></div>
       <div class="item-subtext ${daysLeft <= 7 ? 'urgent-text' : ''}">${status}</div>
       <div class="item-actions">
-        <button type="button" class="text-btn edit-btn">Edit</button>
+        <button type="button" class="text-btn edit-btn">${bill ? 'Edit' : 'Add amount'}</button>
         ${canOpenApps && card.app ? '<button type="button" class="text-btn open-app">Open bank app</button>' : ''}
+        ${bill ? '' : '<button type="button" class="text-btn no-bill">No bill</button>'}
       </div>
     </div>
-    <span class="item-amount">${formatINR(bill.amount)}</span>
+    ${bill ? `<span class="item-amount">${formatINR(bill.amount)}</span>` : ''}
   `;
-  li.querySelector('.paid-btn').addEventListener('click', () => markPaid('creditCards', id, bill, `${cardLabel(card)} bill paid`));
-  li.querySelector('.edit-btn').addEventListener('click', () => editTransaction('creditCards', id, `${cardLabel(card)} bill`));
+  const paidTitle = `${cardLabel(card)} bill paid`;
+  li.querySelector('.paid-btn').addEventListener('click', () =>
+    (bill ? markPaid('creditCards', id, bill, paidTitle) : markExpectedPaid(due, paidTitle)));
+  li.querySelector('.edit-btn').addEventListener('click', () =>
+    (bill ? editTransaction('creditCards', id, `${cardLabel(card)} bill`) : addAmount(due)));
+  li.querySelector('.no-bill')?.addEventListener('click', () => skipBill(due));
   li.querySelector('.open-app')?.addEventListener('click', () => openApp(card.app, `The ${card.bank} app`));
   return li;
 }
 
-function missingRow({ id, card, billDate }) {
-  return configRow(
-    `<strong>${escapeHtml(card.name)}</strong> <span class="item-subtext">${escapeHtml(card.bank)}</span><br><span class="item-subtext">Bill of ${shortDate(billDate)} not added</span>`,
-    [
-      ['Add', 'text-btn', () => {
-        if (window.location.pathname !== '/cards') navigateTo('/cards');
-        selectCard(id);
-        $('cc-bill-amount').focus();
-      }],
-      ['No bill', 'text-btn', () => {
-        update(userRef(`config/creditCards/${id}`), { skippedBill: billDate });
-        showToast(`${cardLabel(card)}: no bill for ${shortDate(billDate)}`, () =>
-          update(userRef(`config/creditCards/${id}`), { skippedBill: card.skippedBill || null }));
-      }]
-    ]
-  );
+function addAmount({ cardId }) {
+  if (window.location.pathname !== '/cards') navigateTo('/cards');
+  selectCard(cardId);
+  $('cc-bill-amount').focus();
+}
+
+function skipBill({ cardId, card, billDate }) {
+  const skip = (date) => update(userRef(`config/creditCards/${cardId}`), { skippedBill: date });
+  skip(billDate);
+  showToast(`${cardLabel(card)}: no bill this time`, () => skip(card.skippedBill || null));
 }
 
 function renderCards() {
-  const unpaid = unpaidBills();
-  $('cc-list').replaceChildren(...unpaid.map(billRow));
-  $('cc-total-amount').textContent = formatINR(unpaid.reduce((sum, { bill }) => sum + bill.amount, 0));
-  $('cc-empty-state').classList.toggle('hidden', unpaid.length > 0);
-
-  const missing = missingBills();
-  $('cc-missing').classList.toggle('hidden', missing.length === 0);
-  $('cc-missing-list').replaceChildren(...missing.map(missingRow));
+  const due = allDue();
+  const noAmount = due.filter(({ bill }) => !bill).length;
+  $('cc-list').replaceChildren(...due.map(billRow));
+  $('cc-total-amount').textContent = formatINR(due.reduce((sum, { bill }) => sum + (bill?.amount || 0), 0));
+  $('cc-total-label').textContent = `Unpaid credit card bills${noAmount ? `, plus ${noAmount} without an amount` : ''}`;
+  $('cc-empty-state').classList.toggle('hidden', due.length > 0);
 
   const undated = Object.values(creditCards).filter((card) => !card.billDay).map((card) => card.name);
   $('cc-undated').classList.toggle('hidden', undated.length === 0);
@@ -529,11 +530,10 @@ const SOON_DAYS = 7;
 
 function renderPending() {
   const today = dayKey(new Date());
-  const unpaid = unpaidBills();
-  const soon = unpaid.filter(({ dueDate }) => daysBetween(today, dueDate) <= SOON_DAYS);
-  const missing = missingBills();
+  const due = allDue();
+  const soon = due.filter(({ dueDate }) => daysBetween(today, dueDate) <= SOON_DAYS);
   const open = Object.values(deals).filter((deal) => !deal.isPaid);
-  const rows = [...soon.map(billRow), ...missing.map(missingRow)];
+  const rows = soon.map(billRow);
   if (open.length) {
     const net = open.reduce((sum, deal) => sum + (deal.type === 'given' ? deal.amount : -deal.amount), 0);
     rows.push(configRow(
@@ -543,14 +543,14 @@ function renderPending() {
   }
   $('home-pending').replaceChildren(...rows);
 
-  const later = unpaid.length - soon.length;
+  const later = due.length - soon.length;
   const note = !billsLoaded ? 'Loading…'
     : later ? `${rows.length ? 'Also' : 'Nothing urgent.'} ${later} ${later === 1 ? 'bill is' : 'bills are'} due later.`
     : rows.length ? '' : 'Nothing pending.';
   $('home-pending-note').textContent = note;
   $('home-pending-note').classList.toggle('hidden', !note);
 
-  const todo = soon.length + missing.length;
+  const todo = soon.length;
   $('home-title').textContent = !billsLoaded ? 'Home' : todo ? `${todo} pending` : 'All clear';
   $('home-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }
@@ -678,23 +678,32 @@ function paidButton(label) {
   return `<button type="button" class="paid-btn" aria-label="${escapeHtml(label)}" title="Mark as paid"><svg class="icon"><use href="#i-check"/></svg></button>`;
 }
 
-async function markPaid(kind, id, txn, title) {
+async function markPaid(kind, id, txn, title, isNew = false) {
   const now = new Date();
   const entryPath = `logs/entries/${dayKey(now)}/paid-${id}`;
   await update(userRef(''), {
-    [`transactions/${kind}/${id}/isPaid`]: true,
-    [`transactions/${kind}/${id}/datePaid`]: now.toISOString(),
+    ...(isNew
+      ? { [`transactions/${kind}/${id}`]: { ...txn, isPaid: true, datePaid: now.toISOString() } }
+      : { [`transactions/${kind}/${id}/isPaid`]: true, [`transactions/${kind}/${id}/datePaid`]: now.toISOString() }),
     [entryPath]: { payment: `${kind}/${id}`, title, amount: txn.amount, at: now.toISOString() }
   });
   showToast(`${title}. Added to calendar`, () => markUnpaid(`${kind}/${id}`, dayKey(now)));
 }
 
+// A bill can be paid before its amount is known; the amount is then 0.
+function markExpectedPaid({ cardId, billDate, dueDate }, title) {
+  const now = new Date().toISOString();
+  const id = push(userRef('transactions/creditCards')).key;
+  return markPaid('creditCards', id, { cardId, amount: 0, billDate, dueDate, dateAdded: now }, title, true);
+}
+
 function markUnpaid(payment, day) {
-  return update(userRef(''), {
-    [`transactions/${payment}/isPaid`]: false,
-    [`transactions/${payment}/datePaid`]: null,
-    [`logs/entries/${day}/paid-${payment.split('/')[1]}`]: null
-  });
+  const [kind, id] = payment.split('/');
+  // Without an amount there was no bill before it was paid, so remove it again.
+  const undone = kind === 'creditCards' && bills[id]?.amount === 0
+    ? { [`transactions/${payment}`]: null }
+    : { [`transactions/${payment}/isPaid`]: false, [`transactions/${payment}/datePaid`]: null };
+  return update(userRef(''), { ...undone, [`logs/entries/${day}/paid-${id}`]: null });
 }
 
 // --- Edit or delete a bill or deal ---
@@ -710,7 +719,7 @@ function editTransaction(kind, id, title, paidDay) {
   const askDue = isBill && !paidDay;
   const due = askDue ? billDates(txn, creditCards[txn.cardId] || { dueDay: 31 }).dueDate : '';
   $('edit-title').textContent = title;
-  $('edit-amount').value = txn.amount;
+  $('edit-amount').value = txn.amount || '';
   $('edit-due-group').classList.toggle('hidden', !askDue);
   $('edit-due').required = askDue;
   $('edit-due').value = due;
@@ -747,7 +756,7 @@ function editPayment(entry, day) {
   editTransaction(kind, id, entry.title, day);
 }
 
-// Due dates and missing bills depend on today, so refresh them when the app comes back.
+// Due dates and expected bills depend on today, so refresh them when the app comes back.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !currentUser) return;
   renderCards();

@@ -314,9 +314,11 @@ function buildQuickLogCards(list) {
     const fill = s.goal ? el('div', { className: 'progress-fill' }) : null;
     quickLogCards[id] = { number, target, fill };
     const card = el('section', { className: `series-card c-${colorOf(id)}` },
-      el('h2', { className: 'series-name', textContent: `${s.emoji} ${s.name}` }),
-      number,
-      target
+      el('div', { className: 'series-info' },
+        el('h2', { className: 'series-name', textContent: `${s.emoji} ${s.name}` }),
+        number,
+        target
+      )
     );
 
     if (fill) card.append(fill);
@@ -338,7 +340,7 @@ function buildQuickLogCards(list) {
       other.reset();
     });
 
-    card.append(el('div', { className: 'chip-row' }, ...buttons, other));
+    card.prepend(el('div', { className: 'chip-list' }, ...buttons, other));
     return card;
   }));
 }
@@ -420,7 +422,7 @@ function paymentRow(entry, day) {
       el('div', { className: 'entry-name', textContent: entry.title }),
       el('div', { className: 'entry-time', textContent: formatTime(entry.at) })
     ),
-    el('strong', { textContent: entry.amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' }) }),
+    el('strong', { textContent: entry.amount ? entry.amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' }) : '' }),
     edit
   );
 }

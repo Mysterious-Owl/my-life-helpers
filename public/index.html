@@ -146,7 +146,7 @@
     <div id="cards-screen" class="screen hidden">
       <header class="page-head">
         <h1 id="cc-total-amount">₹0.00</h1>
-        <p class="subtitle">Unpaid credit card bills</p>
+        <p id="cc-total-label" class="subtitle">Unpaid credit card bills</p>
       </header>
       <p class="offline-note empty-state hidden">You are offline. Bills need internet, but you can still log on the Calendar.</p>
       <div class="split money-split needs-online">
@@ -156,10 +156,6 @@
           <ul id="cc-list" class="item-list"></ul>
         </section>
         <div class="stack">
-          <section id="cc-missing" class="panel notice hidden">
-            <h2>Bills not added yet</h2>
-            <ul id="cc-missing-list" class="simple-list"></ul>
-          </section>
           <section class="panel">
             <h2>Add a bill</h2>
             <form id="add-cc-bill-form">

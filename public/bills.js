@@ -54,13 +54,10 @@ export function newBillDates(cardId, card, bills, today) {
   return { billDate, dueDate: nextAfter(Number(card.dueDay), billDate) };
 }
 
-export const ADD_BILL_WITHIN_DAYS = 3;
-
-// Bill date of the latest statement if it should have been added by now, otherwise null.
-export function missingBill(cardId, card, bills, today) {
+// Dates of the latest statement if no bill was added for it, otherwise null.
+export function expectedBill(cardId, card, bills, today) {
   if (!card.billDay) return null;
   const billDate = lastOn(Number(card.billDay), today);
-  if (today < addDays(billDate, ADD_BILL_WITHIN_DAYS)) return null;
   if (card.skippedBill === billDate || hasBill(cardId, card, bills, billDate)) return null;
-  return billDate;
+  return { billDate, dueDate: nextAfter(Number(card.dueDay), billDate) };
 }

@@ -145,11 +145,12 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1.25rem; }
 .series-card {
   position: relative; isolation: isolate; overflow: hidden;
-  display: flex; flex-direction: column; min-height: 250px; padding: 1.5rem;
-  border-radius: 28px; background: color-mix(in srgb, var(--c) 16%, var(--bg));
+  display: grid; grid-template-columns: min(46%, 220px) minmax(0, 1fr); gap: 1.25rem; padding: 1rem;
+  border-radius: 24px; background: color-mix(in srgb, var(--c) 16%, var(--bg));
 }
 .series-name { font-size: 1.125rem; font-weight: 700; overflow-wrap: anywhere; }
-.series-total { margin-top: 0.5rem; font-size: 3.25rem; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+.series-info { padding-top: 0.5rem; }
+.series-total { margin-top: 0.5rem; font-size: 2.5rem; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
 .series-target { margin-top: 0.25rem; font-weight: 500; }
 .progress-fill {
   position: absolute; z-index: -1; inset: auto 0 0; height: 0;
@@ -160,12 +161,12 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12' preserveAspectRatio='none'%3E%3Cpath d='M0 6C20 0 40 0 60 6S100 12 120 6V12H0Z'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 12px;
 }
 .progress-fill.empty { visibility: hidden; }
-.chip-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 1.25rem; }
-.chip-btn { flex: 1 0 auto; padding: 0 1rem; background: var(--ink); color: var(--bg); }
-.other-form { display: flex; flex: 2 1 130px; gap: 0.35rem; }
-.other-form input { border-color: transparent; }
-.other-form.with-time { flex-basis: 100%; }
-.other-form .chip-btn { width: 48px; padding: 0; flex: none; }
+.chip-list { display: grid; gap: 0.4rem; align-content: start; }
+.chip-btn { min-height: 44px; background: var(--ink); color: var(--bg); }
+.other-form { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.other-form input { flex: 1; height: 44px; border-color: transparent; }
+.other-form input[type=time] { flex: 1 0 100%; order: 1; }
+.other-form .chip-btn { width: 44px; padding: 0; flex: none; }
 
 /* Month */
 .month-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.25rem; }
@@ -202,7 +203,6 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 /* Cards and people */
 .money-split { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
 .stack { display: grid; gap: 1.25rem; }
-.notice { background: color-mix(in srgb, #f2b20c 22%, var(--bg)); }
 .undated { margin: 1rem 0 0; }
 .item-list { margin-top: 0.75rem; }
 .payment { --c: var(--ink); }
@@ -310,9 +310,6 @@ dialog .quiet-btn { background: var(--panel); min-height: 48px; }
   .panel { padding: 1.25rem 1rem; }
   .quick-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .field-row { flex-wrap: wrap; }
-  /* One-tap amounts share the first row; Other takes the next one when it does not fit */
-  .series-card { min-height: 0; }
-  .other-form { flex-basis: 160px; }
   .field-row .grow { flex: 1 1 100%; }
   .toast { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
   .day-cell { height: 64px; }
