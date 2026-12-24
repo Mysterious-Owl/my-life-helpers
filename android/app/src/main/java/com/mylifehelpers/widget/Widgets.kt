@@ -1,0 +1,61 @@
+package com.mylifehelpers.widget
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.widget.RemoteViews
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** What both widgets share. */
+object Widgets {
+    const val ACTION_LOG = "com.mylifehelpers.widget.LOG"
+    const val ACTION_UNDO = "com.mylifehelpers.widget.UNDO"
+    const val ACTION_NEW_DAY = "com.mylifehelpers.widget.NEW_DAY"
+    const val EXTRA_SERIES = "series"
+    const val EXTRA_AMOUNT = "amount"
+    const val EXTRA_CONFIRM = "confirm"
+    val DARK = 0xFF141518.toInt()
+
+    private const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    fun renderAll(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val single = manager.getAppWidgetIds(ComponentName(context, LogWidget::class.java))
+        val quick = manager.getAppWidgetIds(ComponentName(context, QuickWidget::class.java))
+        single.forEach { manager.updateAppWidget(it, LogWidget.render(context, it)) }
+        quick.forEach { manager.updateAppWidget(it, QuickWidget.render(context)) }
+        if (single.isEmpty() && quick.isEmpty()) return
+
+        // Totals start again at midnight.
+        val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, midnight + 1000, broadcast(context, ACTION_NEW_DAY))
+    }
+
+    // The data URI makes each button's intent distinct; extras alone would not.
+    private fun Intent.forSeries(seriesId: String, amount: Double) =
+        setData(Uri.Builder().scheme("widget").authority("log").appendPath(seriesId).appendPath("$amount").build())
+            .putExtra(EXTRA_SERIES, seriesId).putExtra(EXTRA_AMOUNT, amount)
+
+    fun broadcast(context: Context, action: String, seriesId: String = "", amount: Double = 0.0, confirm: Boolean = false): PendingIntent =
+        PendingIntent.getBroadcast(context, if (confirm) 1 else 0,
+            Intent(context, LogWidget::class.java).setAction(action).forSeries(seriesId, amount).putExtra(EXTRA_CONFIRM, confirm), IMMUTABLE)
+
+    /** Opens the "how much, what time" window. An [amount] of 0 means it was not chosen yet. */
+    fun ask(context: Context, seriesId: String, amount: Double = 0.0): PendingIntent =
+        PendingIntent.getActivity(context, 0, Intent(context, EntryActivity::class.java).forSeries(seriesId, amount)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK), IMMUTABLE)
+
+    fun tint(views: RemoteViews, id: Int, color: Int, strength: Float) =
+        views.setColorInt(id, "setColorFilter", mix(color, Color.WHITE, strength), mix(color, DARK, strength))
+
+    fun mix(color: Int, base: Int, strength: Float): Int {
+        fun channel(of: (Int) -> Int) = (of(color) * strength + of(base) * (1 - strength)).toInt()
+        return Color.rgb(channel(Color::red), channel(Color::green), channel(Color::blue))
+    }
+}
