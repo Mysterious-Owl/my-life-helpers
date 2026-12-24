@@ -114,6 +114,14 @@ class Store private constructor(private val prefs: SharedPreferences) {
             .putString("config", config.toString()).putString("bills", bills.toString()).commit()
     }
 
+    /** What the app's own screen shows right now, so widgets need not wait for a sync. */
+    @Synchronized
+    fun saveLogs(series: JSONObject, day: String, entries: JSONObject) {
+        if (!signedIn) return
+        prefs.edit().putString("series", series.toString())
+            .putString("entriesDay", day).putString("entries", entries.toString()).commit()
+    }
+
     /** False until the first sync, when no bills are known yet. */
     val hasBillData get() = prefs.contains("bills")
     val config get() = json("config")

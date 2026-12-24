@@ -112,6 +112,12 @@ function refresh() {
   renderCalendarScreen();
   renderSeriesConfig();
   seriesListener?.(activeSeries());
+
+  // Inside the Android app: hand today's logs straight to the widgets.
+  const today = todayKey();
+  if (server.series && server.entries && today.startsWith(viewMonth)) {
+    window.LifeHelpers?.logs?.(uid, JSON.stringify(series), today, JSON.stringify(entriesByDay[today] || {}));
+  }
 }
 
 // While offline the Firebase SDK holds this and sends it on reconnect. If the

@@ -7,7 +7,11 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.util.Log
+import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 object Sync {
@@ -24,10 +28,9 @@ object Sync {
                 store.confirm(uid, path, value)
             }
             val day = Store.today()
-            store.saveServerData(
-                uid, Api.read(uid, "logs/series", token), day, Api.read(uid, "logs/entries/$day", token),
-                Api.read(uid, "config", token), Api.read(uid, "transactions/creditCards", token),
-            )
+            val (series, entries, config, bills) = readAll(
+                uid, token, "logs/series", "logs/entries/$day", "config", "transactions/creditCards")
+            store.saveServerData(uid, series, day, entries, config, bills)
             true
         } catch (e: HttpError) {
             Log.w("Sync", "Server refused: ${e.code}")
@@ -45,6 +48,18 @@ object Sync {
         } catch (e: IOException) {
             Log.i("Sync", "No connection, will retry")
             false
+        }
+    }
+
+    /** Reads at the same time rather than one after the other. */
+    private fun readAll(uid: String, token: String, vararg paths: String): List<JSONObject> {
+        val pool = Executors.newFixedThreadPool(paths.size)
+        try {
+            return paths.map { pool.submit(Callable { Api.read(uid, it, token) }) }.map { it.get() }
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } finally {
+            pool.shutdown()
         }
     }
 }

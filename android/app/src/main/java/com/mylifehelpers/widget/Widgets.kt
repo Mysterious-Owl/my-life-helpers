@@ -44,7 +44,9 @@ object Widgets {
 
     fun broadcast(context: Context, action: String, seriesId: String = "", amount: Double = 0.0, confirm: Boolean = false): PendingIntent =
         PendingIntent.getBroadcast(context, if (confirm) 1 else 0,
-            Intent(context, LogWidget::class.java).setAction(action).forSeries(seriesId, amount).putExtra(EXTRA_CONFIRM, confirm), IMMUTABLE)
+            Intent(context, LogWidget::class.java).setAction(action).forSeries(seriesId, amount).putExtra(EXTRA_CONFIRM, confirm)
+                // Without this Android may hold a tap back while it is busy or the app is cached.
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND), IMMUTABLE)
 
     /** Opens the "how much, what time" window. An [amount] of 0 means it was not chosen yet. */
     fun ask(context: Context, seriesId: String, amount: Double = 0.0): PendingIntent =

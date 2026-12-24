@@ -18,6 +18,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
@@ -108,6 +109,14 @@ class MainActivity : Activity() {
             store.signOut()
             Widgets.renderAll(this@MainActivity)
             Reminders.update(this@MainActivity)
+        }
+
+        /** Every change to the logs, passed on directly so widgets update at once. */
+        @JavascriptInterface
+        fun logs(uid: String, series: String, day: String, entries: String) {
+            if (uid != store.uid) return
+            store.saveLogs(JSONObject(series), day, JSONObject(entries))
+            Widgets.renderAll(this@MainActivity)
         }
 
         @JavascriptInterface

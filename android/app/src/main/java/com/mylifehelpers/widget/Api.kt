@@ -14,7 +14,9 @@ object Api {
 
     private fun request(method: String, url: String, body: String? = null, type: String = "application/json"): String {
         val connection = URL(url).openConnection() as HttpURLConnection
-        try {
+        // No disconnect() at the end: the connection is reused, which saves a new secure
+        // handshake for every request of a sync.
+        run {
             connection.requestMethod = method
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
@@ -28,8 +30,6 @@ object Api {
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code >= 400) throw HttpError(code, text)
             return text
-        } finally {
-            connection.disconnect()
         }
     }
 
