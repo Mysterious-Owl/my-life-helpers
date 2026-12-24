@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The day (sun) is done (check), above the water. public/icon-*.png show the same drawing. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFC52E" android:pathData="M33,47a21,21 0 1,0 42,0a21,21 0 1,0 -42,0z" />
+    <path android:strokeColor="#15236E" android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M44.5,46.5l7,7l12.5,-14" />
+    <path android:fillColor="#75AEFF" android:pathData="M0,69C9,63 18,63 27,69S45,75 54,69S72,63 81,69S99,75 108,69V108H0z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M0,78C9,84 18,84 27,78S45,72 54,78S72,84 81,78S99,72 108,78V108H0z" />
+</vector>

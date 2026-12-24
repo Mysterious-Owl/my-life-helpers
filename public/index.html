@@ -406,6 +406,29 @@
     </form>
   </dialog>
 
+  <!-- Correct or delete a bill or deal, from its list or from the calendar -->
+  <dialog id="edit-dialog">
+    <form id="edit-form" method="dialog">
+      <h2 id="edit-title"></h2>
+      <div class="input-group">
+        <label for="edit-amount">Amount (₹)</label>
+        <input type="number" id="edit-amount" step="0.01" min="0" inputmode="decimal" required>
+      </div>
+      <div id="edit-due-group" class="input-group">
+        <label for="edit-due">Due date</label>
+        <input type="date" id="edit-due">
+      </div>
+      <div class="button-row">
+        <button type="submit" value="save" class="btn primary-btn">Save</button>
+        <button type="submit" value="cancel" formnovalidate class="btn quiet-btn">Cancel</button>
+      </div>
+      <div class="button-row edit-more">
+        <button type="submit" value="unpaid" formnovalidate id="edit-unpaid" class="text-btn">Mark as not paid</button>
+        <button type="submit" value="delete" formnovalidate id="edit-delete" class="text-btn danger"></button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast hidden" role="status"></div>
 
   <script type="module" src="/app.js"></script>

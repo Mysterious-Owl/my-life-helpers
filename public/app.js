@@ -96,7 +96,7 @@ function startSession(user) {
   handleRoute();
   loadConfig();
   loadTransactions();
-  startLogs(db, user.uid, markUnpaid);
+  startLogs(db, user.uid, editPayment);
 }
 
 function endSession() {
@@ -477,11 +477,15 @@ function billRow({ id, bill, card, dueDate }) {
     <div class="item-main">
       <div class="item-name">${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(card.bank)}</span></div>
       <div class="item-subtext ${daysLeft <= 7 ? 'urgent-text' : ''}">${status}</div>
-      ${canOpenApps && card.app ? '<button type="button" class="text-btn open-app">Open bank app</button>' : ''}
+      <div class="item-actions">
+        <button type="button" class="text-btn edit-btn">Edit</button>
+        ${canOpenApps && card.app ? '<button type="button" class="text-btn open-app">Open bank app</button>' : ''}
+      </div>
     </div>
     <span class="item-amount">${formatINR(bill.amount)}</span>
   `;
   li.querySelector('.paid-btn').addEventListener('click', () => markPaid('creditCards', id, bill, `${cardLabel(card)} bill paid`));
+  li.querySelector('.edit-btn').addEventListener('click', () => editTransaction('creditCards', id, `${cardLabel(card)} bill`));
   li.querySelector('.open-app')?.addEventListener('click', () => openApp(card.app, `The ${card.bank} app`));
   return li;
 }
@@ -638,9 +642,11 @@ function renderDeals() {
       <div class="item-main">
         <div class="item-name">${escapeHtml(person.name)}</div>
         <div class="item-subtext">${escapeHtml(deal.remarks || 'No remarks')}</div>
+        <div class="item-actions"><button type="button" class="text-btn edit-btn">Edit</button></div>
       </div>
       <span class="item-amount ${given ? 'given-amount' : 'taken-amount'}">${given ? '+' : '-'}${formatINR(deal.amount)}</span>
     `;
+    li.querySelector('.edit-btn').addEventListener('click', () => editTransaction('personalDeals', id, `Deal with ${person.name}`));
     li.querySelector('.paid-btn').addEventListener('click', () =>
       markPaid('personalDeals', id, deal, given ? `${person.name} paid you back` : `Paid back ${person.name}`));
     return li;
@@ -689,6 +695,56 @@ function markUnpaid(payment, day) {
     [`transactions/${payment}/datePaid`]: null,
     [`logs/entries/${day}/paid-${payment.split('/')[1]}`]: null
   });
+}
+
+// --- Edit or delete a bill or deal ---
+// paidDay is the calendar day it was logged on, for one that is already paid.
+function editTransaction(kind, id, title, paidDay) {
+  const isBill = kind === 'creditCards';
+  const txn = (isBill ? bills : deals)[id];
+  if (!navigator.onLine) return showToast('Go online to change a payment.');
+  if (!txn) return showToast('Still loading. Try again in a moment.');
+
+  const txnPath = `transactions/${kind}/${id}`;
+  const entryPath = paidDay && `logs/entries/${paidDay}/paid-${id}`;
+  const askDue = isBill && !paidDay;
+  const due = askDue ? billDates(txn, creditCards[txn.cardId] || { dueDay: 31 }).dueDate : '';
+  $('edit-title').textContent = title;
+  $('edit-amount').value = txn.amount;
+  $('edit-due-group').classList.toggle('hidden', !askDue);
+  $('edit-due').required = askDue;
+  $('edit-due').value = due;
+  $('edit-unpaid').classList.toggle('hidden', !paidDay);
+  $('edit-delete').textContent = isBill ? 'Delete bill' : 'Delete deal';
+
+  const dialog = $('edit-dialog');
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    if (dialog.returnValue === 'unpaid') {
+      markUnpaid(`${kind}/${id}`, paidDay);
+      showToast(`${title} is not paid`);
+    } else if (dialog.returnValue === 'delete') {
+      const entry = paidDay && {
+        payment: `${kind}/${id}`, title, amount: txn.amount, at: txn.datePaid || new Date(`${paidDay}T12:00:00`).toISOString()
+      };
+      update(userRef(''), { [txnPath]: null, ...(entry && { [entryPath]: null }) });
+      showToast(`${title} deleted`, () => update(userRef(''), { [txnPath]: txn, ...(entry && { [entryPath]: entry }) }));
+    } else if (dialog.returnValue === 'save') {
+      const amount = parseFloat($('edit-amount').value);
+      const changes = { [`${txnPath}/amount`]: amount };
+      if (paidDay) changes[`${entryPath}/amount`] = amount;
+      if (askDue && $('edit-due').value !== due) changes[`${txnPath}/dueDate`] = $('edit-due').value;
+      update(userRef(''), changes);
+      showToast(`${title} saved`);
+    }
+  };
+  dialog.showModal();
+}
+
+// From the calendar
+function editPayment(entry, day) {
+  const [kind, id] = entry.payment.split('/');
+  editTransaction(kind, id, entry.title, day);
 }
 
 // Due dates and missing bills depend on today, so refresh them when the app comes back.

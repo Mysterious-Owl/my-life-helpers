@@ -161,10 +161,10 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 }
 .progress-fill.empty { visibility: hidden; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 1.25rem; }
-.chip-btn { padding: 0 1rem; background: var(--ink); color: var(--bg); }
-.other-form { display: flex; flex: 1 1 116px; max-width: 200px; gap: 0.35rem; }
+.chip-btn { flex: 1 0 auto; padding: 0 1rem; background: var(--ink); color: var(--bg); }
+.other-form { display: flex; flex: 2 1 130px; gap: 0.35rem; }
 .other-form input { border-color: transparent; }
-.other-form.with-time { flex-basis: 100%; max-width: 320px; }
+.other-form.with-time { flex-basis: 100%; }
 .other-form .chip-btn { width: 48px; padding: 0; flex: none; }
 
 /* Month */
@@ -237,7 +237,6 @@ span.app-icon { background: var(--primary); color: var(--on-primary); }
 .app-name { max-width: 100%; overflow-wrap: anywhere; }
 .edit-apps { margin-top: 1.25rem; background: var(--panel); }
 #apps-hidden-note { margin: 1rem 0 0; }
-.open-app { padding: 0; }
 form + form { margin-top: 1.5rem; }
 #home-pending-note { padding: 0.75rem 0 0; }
 .item-list li > span:first-child { flex: 1; }
@@ -248,6 +247,11 @@ dialog {
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 dialog h2 { margin-bottom: 1rem; font-size: 1.5rem; }
 dialog .quiet-btn { background: var(--panel); min-height: 48px; }
+
+.edit-more { justify-content: space-between; margin-top: 0.75rem; }
+.edit-more .text-btn { padding: 0; }
+.item-actions { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+.item-actions .text-btn { padding: 0; }
 
 /* Settings */
 .settings-split { align-items: start; }
@@ -306,6 +310,9 @@ dialog .quiet-btn { background: var(--panel); min-height: 48px; }
   .panel { padding: 1.25rem 1rem; }
   .quick-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .field-row { flex-wrap: wrap; }
+  /* One-tap amounts share the first row; Other takes the next one when it does not fit */
+  .series-card { min-height: 0; }
+  .other-form { flex-basis: 160px; }
   .field-row .grow { flex: 1 1 100%; }
   .toast { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
   .day-cell { height: 64px; }

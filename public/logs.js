@@ -24,7 +24,7 @@ let pendingAdd = null;  // series id from a ?add= home-screen shortcut
 let stopSeries = null;
 let stopEntries = null;
 let toastTimer = null;
-let markUnpaid = null;    // from app.js, reverses a payment entry
+let editPayment = null;   // from app.js, edits the bill or deal behind a payment entry
 let seriesListener = null;
 let quickLogSignature = null;
 let quickLogCards = {}; // series id -> the elements that change with each entry
@@ -218,10 +218,10 @@ export function onSeriesChange(listener) {
   seriesListener = listener;
 }
 
-export function startLogs(database, userId, onMarkUnpaid) {
+export function startLogs(database, userId, onEditPayment) {
   stopLogs();
   db = database;
-  markUnpaid = onMarkUnpaid;
+  editPayment = onEditPayment;
   uid = userId;
   selectedDay = null;
   viewMonth = todayKey().slice(0, 7);
@@ -413,18 +413,15 @@ function renderDay() {
 const formatTime = (at) => new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
 function paymentRow(entry, day) {
-  const unpay = el('button', { type: 'button', className: 'text-btn danger', textContent: 'Not paid' });
-  unpay.addEventListener('click', () => {
-    if (!navigator.onLine) return showToast('Go online to change a payment.');
-    if (confirm(`${entry.title}: mark as not paid and remove from the calendar?`)) markUnpaid(entry.payment, day);
-  });
+  const edit = el('button', { type: 'button', className: 'text-btn', textContent: 'Edit', ariaLabel: `Edit ${entry.title}` });
+  edit.addEventListener('click', () => editPayment(entry, day));
   return el('li', { className: 'payment' },
     el('div', { className: 'entry-main' },
       el('div', { className: 'entry-name', textContent: entry.title }),
       el('div', { className: 'entry-time', textContent: formatTime(entry.at) })
     ),
     el('strong', { textContent: entry.amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' }) }),
-    unpay
+    edit
   );
 }
 
