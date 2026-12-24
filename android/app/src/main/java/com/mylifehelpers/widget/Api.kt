@@ -1,0 +1,60 @@
+package com.mylifehelpers.widget
+
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class HttpError(val code: Int, val body: String) : IOException("HTTP $code")
+
+/** Firebase Auth and Realtime Database over their REST APIs. Blocking: call off the main thread. */
+object Api {
+    private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+
+    private fun request(method: String, url: String, body: String? = null, type: String = "application/json"): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", type)
+                connection.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = connection.responseCode
+            val stream = if (code < 400) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code >= 400) throw HttpError(code, text)
+            return text
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun refresh(store: Store, refreshToken: String): String {
+        val r = JSONObject(
+            request(
+                "POST", "${BuildConfig.TOKEN_URL}/v1/token?key=${BuildConfig.API_KEY}",
+                "grant_type=refresh_token&refresh_token=${enc(refreshToken)}", "application/x-www-form-urlencoded"
+            )
+        )
+        store.saveSession(r.getString("user_id"), r.getString("refresh_token"), r.getString("id_token"), r.getLong("expires_in"))
+        return r.getString("id_token")
+    }
+
+    private fun dbUrl(uid: String, path: String, token: String) =
+        "${BuildConfig.DB_URL}/users/$uid/$path.json?auth=${enc(token)}${BuildConfig.DB_PARAMS}"
+
+    fun read(uid: String, path: String, token: String): JSONObject {
+        val text = request("GET", dbUrl(uid, path, token))
+        return if (text.trim() == "null") JSONObject() else JSONObject(text)
+    }
+
+    /** Safe to repeat: every write sets or deletes one fixed path. */
+    fun write(uid: String, path: String, value: JSONObject?, token: String) {
+        if (value == null) request("DELETE", dbUrl(uid, path, token))
+        else request("PUT", dbUrl(uid, path, token), value.toString())
+    }
+}
