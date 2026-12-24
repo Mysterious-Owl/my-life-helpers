@@ -1,0 +1,135 @@
+package com.mylifehelpers.widget
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import kotlin.concurrent.thread
+
+/**
+ * The website's own screens, so the app always has everything the website has.
+ * The page hands over its login, which widgets and reminders then use on their own.
+ */
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private var failed = false
+
+    companion object {
+        private const val EXTRA_PATH = "path"
+        fun intent(context: Context, path: String): Intent =
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_PATH, path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        web = findViewById(R.id.web)
+        web.setBackgroundColor(getColor(R.color.bg))
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.webChromeClient = WebChromeClient() // shows the page's confirm dialogs
+        web.webViewClient = Client()
+        web.addJavascriptInterface(Bridge(), "LifeHelpers")
+        findViewById<View>(R.id.retry).setOnClickListener { web.reload() }
+        open(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Opened from the launcher icon: stay on the current screen.
+        if (intent.hasExtra(EXTRA_PATH)) open(intent)
+    }
+
+    private fun open(intent: Intent) = web.loadUrl(BuildConfig.WEB_URL + (intent.getStringExtra(EXTRA_PATH) ?: "/calendar"))
+
+    override fun onStop() {
+        super.onStop()
+        SyncJob.schedule(this)
+    }
+
+    override fun onDestroy() {
+        web.destroy()
+        super.onDestroy()
+    }
+
+    @Deprecated("Still the simplest way to go back inside a WebView")
+    override fun onBackPressed() {
+        @Suppress("DEPRECATION")
+        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+    }
+
+    private inner class Client : WebViewClient() {
+        // Only our own site may load here, because the page can reach Bridge.
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.url.toString().startsWith("${BuildConfig.WEB_URL}/")) return false
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { failed = false }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) failed = true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            findViewById<View>(R.id.failed).visibility = if (failed) View.VISIBLE else View.GONE
+        }
+    }
+
+    /** Called from public/app.js as window.LifeHelpers, on a background thread. */
+    private inner class Bridge {
+        private val store = Store.get(this@MainActivity)
+
+        @JavascriptInterface
+        fun signedIn(uid: String, refreshToken: String) {
+            if (uid != store.uid || !store.signedIn) store.saveSession(uid, refreshToken, null, 0)
+            changed()
+            runOnUiThread { askForNotifications() }
+        }
+
+        @JavascriptInterface
+        fun signedOut() {
+            store.signOut()
+            Widgets.renderAll(this@MainActivity)
+            Reminders.update(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun changed() {
+            thread {
+                if (!Sync.run(this@MainActivity)) SyncJob.schedule(this@MainActivity)
+                Widgets.renderAll(this@MainActivity)
+                Reminders.update(this@MainActivity)
+            }
+        }
+
+        @JavascriptInterface
+        fun addWidget(kind: String) = runOnUiThread {
+            val provider = if (kind == "quick") QuickWidget::class.java else LogWidget::class.java
+            val manager = getSystemService(AppWidgetManager::class.java)
+            val asked = manager.isRequestPinAppWidgetSupported &&
+                manager.requestPinAppWidget(ComponentName(this@MainActivity, provider), null, null)
+            if (!asked) Toast.makeText(this@MainActivity, "Long-press your home screen, choose Widgets, then My Life Helpers.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+}

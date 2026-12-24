@@ -1,0 +1,9 @@
+<resources>
+    <color name="bg">#141518</color>
+    <color name="ink">#F3F4F7</color>
+    <color name="muted">#A5ACBA</color>
+    <color name="field">#292C33</color>
+    <color name="primary">#8FA5FF</color>
+    <color name="on_primary">#10163A</color>
+    <color name="error">#FF9180</color>
+</resources>

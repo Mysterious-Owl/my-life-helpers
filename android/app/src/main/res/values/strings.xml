@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">My Life Helpers</string>
+    <string name="widget_name">Single series</string>
+    <string name="widget_description">Log water or any other series with one tap</string>
+    <string name="undo">Undo last log</string>
+    <string name="preview_name">💧 Water</string>
+    <string name="preview_total">1,250</string>
+    <string name="preview_target">of 2,500 ml</string>
+    <string name="quick_name">8 buttons</string>
+    <string name="quick_description">Log up to eight things with one tap each</string>
+</resources>
