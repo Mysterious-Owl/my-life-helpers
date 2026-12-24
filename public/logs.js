@@ -340,7 +340,7 @@ function buildQuickLogCards(list) {
       other.reset();
     });
 
-    card.prepend(el('div', { className: 'chip-list' }, ...buttons, other));
+    card.append(el('div', { className: 'chip-list' }, ...buttons, other));
     return card;
   }));
 }

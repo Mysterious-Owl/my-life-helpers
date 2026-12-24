@@ -145,7 +145,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1.25rem; }
 .series-card {
   position: relative; isolation: isolate; overflow: hidden;
-  display: grid; grid-template-columns: min(46%, 220px) minmax(0, 1fr); gap: 1.25rem; padding: 1rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) min(46%, 220px); gap: 1.25rem; padding: 1rem;
   border-radius: 24px; background: color-mix(in srgb, var(--c) 16%, var(--bg));
 }
 .series-name { font-size: 1.125rem; font-weight: 700; overflow-wrap: anywhere; }
@@ -250,8 +250,11 @@ dialog .quiet-btn { background: var(--panel); min-height: 48px; }
 
 .edit-more { justify-content: space-between; margin-top: 0.75rem; }
 .edit-more .text-btn { padding: 0; }
-.item-actions { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
-.item-actions .text-btn { padding: 0; }
+.deal-btn {
+  display: flex; align-items: center; gap: 0.875rem; flex: 1; min-height: 44px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.deal-btn .item-main span { display: block; }
 
 /* Settings */
 .settings-split { align-items: start; }
@@ -273,6 +276,27 @@ dialog .quiet-btn { background: var(--panel); min-height: 48px; }
   border: 2px solid var(--line); border-radius: 50%; background: none; color: var(--line); cursor: pointer;
 }
 .paid-btn:hover, .paid-btn:focus-visible { border-color: var(--success); color: var(--success); }
+
+/* Card bills: two lines beside the paid button */
+.item-list .bill { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 0.25rem 0.75rem; padding: 0.5rem 0; }
+.bill .paid-btn { grid-row: 1 / 3; width: 40px; height: 40px; }
+.bill-line { display: flex; align-items: center; gap: 0.5rem; }
+.bill-line:first-of-type { align-items: baseline; }
+.bill-name, .bill-bank, .open-app { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bill-name { flex: 0 1 auto; font-weight: 600; }
+.bill-bank { flex: 0 100 auto; color: var(--muted); font-size: 0.875rem; }
+.bill-due { flex: none; margin-left: auto; font-size: 0.875rem; font-weight: 600; }
+.bill .amount-input { flex: 0 0 104px; height: 36px; padding: 0 0.625rem; border-radius: 10px; }
+.amount-btn {
+  display: flex; align-items: center; gap: 0.35rem; flex: 0 0 auto; min-width: 104px; min-height: 36px;
+  border: 0; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer;
+}
+.amount-btn .icon { width: 15px; height: 15px; color: var(--muted); }
+.bill .open-app { min-height: 36px; padding: 0 0.25rem; }
+.no-bill {
+  display: grid; place-items: center; flex: none; width: 40px; height: 36px; margin-left: auto;
+  border: 0; background: none; color: var(--muted); cursor: pointer;
+}
 
 /* Config lists */
 .simple-list { margin-top: 0.75rem; }

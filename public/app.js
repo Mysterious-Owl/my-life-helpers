@@ -286,6 +286,22 @@ function appIcon(pkg) {
   return appIcons.get(pkg);
 }
 
+// Names come with the list of installed apps, which is slow to read, so they are kept.
+const APP_NAMES = 'app-names';
+let appNames = JSON.parse(localStorage.getItem(APP_NAMES)) || {};
+let namesRequested = false;
+
+function appName(pkg) {
+  if (!appNames[pkg] && !namesRequested) {
+    namesRequested = true;
+    setTimeout(() => {
+      loadInstalledApps();
+      renderCards();
+    });
+  }
+  return appNames[pkg] || 'Bank app';
+}
+
 function openApp(pkg, name) {
   if (!native.openApp(pkg)) showToast(`${name} is not on this phone`);
 }
@@ -337,6 +353,8 @@ let installedApps = null;
 function loadInstalledApps() {
   if (!canOpenApps || installedApps) return;
   installedApps = JSON.parse(native.installedApps());
+  appNames = Object.fromEntries(installedApps.map((app) => [app.package, app.name]));
+  localStorage.setItem(APP_NAMES, JSON.stringify(appNames));
   const options = () => installedApps.map((app) => new Option(app.name, app.package));
   $('config-app').replaceChildren(new Option('Select app', ''), ...options());
   $('config-cc-app').replaceChildren(new Option('None', ''), ...options());
@@ -463,46 +481,83 @@ function expectedBills() {
 
 const allDue = () => [...unpaidBills(), ...expectedBills()].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
-function billRow(due) {
-  const { id, bill, card, dueDate } = due;
+function dueStatus(dueDate) {
   const today = dayKey(new Date());
-  const daysLeft = daysBetween(today, dueDate);
   const graceEnd = addDays(dueDate, reminders.graceDays);
-  let status = `Due ${shortDate(dueDate)}`;
-  if (daysLeft === 0) status = 'Due today';
-  if (daysLeft < 0) {
-    const past = daysBetween(graceEnd, today);
-    status = `Was due ${shortDate(dueDate)}. ` + (past > 0 ? `Grace ended ${shortDate(graceEnd)}`
-      : past === 0 ? 'Last grace day is today' : `Grace until ${shortDate(graceEnd)}`);
-  }
+  if (dueDate === today) return 'Due today';
+  if (dueDate > today) return `Due ${shortDate(dueDate)}`;
+  if (graceEnd === today) return 'Last grace day';
+  return graceEnd > today ? `Grace till ${shortDate(graceEnd)}` : `Was due ${shortDate(dueDate)}`;
+}
+
+// Two lines: card, bank and due date, then amount, bank app and "no bill".
+function billRow(due) {
+  const { id, bill, card, cardId, dueDate } = due;
+  const label = cardLabel(card);
+  const urgent = daysBetween(dayKey(new Date()), dueDate) <= 7;
   const li = document.createElement('li');
+  li.className = 'bill';
   li.innerHTML = `
-    ${paidButton(`Mark ${cardLabel(card)} bill paid`)}
-    <div class="item-main">
-      <div class="item-name">${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(card.bank)}</span></div>
-      <div class="item-subtext ${daysLeft <= 7 ? 'urgent-text' : ''}">${status}</div>
-      <div class="item-actions">
-        <button type="button" class="text-btn edit-btn">${bill ? 'Edit' : 'Add amount'}</button>
-        ${canOpenApps && card.app ? '<button type="button" class="text-btn open-app">Open bank app</button>' : ''}
-        ${bill ? '' : '<button type="button" class="text-btn no-bill">No bill</button>'}
-      </div>
+    ${paidButton(`Mark ${label} bill paid`)}
+    <div class="bill-line">
+      <span class="bill-name">${escapeHtml(card.name)}</span>
+      <span class="bill-bank">${escapeHtml(card.bank.replace(/ Bank$/, ''))}</span>
+      <span class="bill-due ${urgent ? 'urgent-text' : ''}">${dueStatus(dueDate)}</span>
     </div>
-    ${bill ? `<span class="item-amount">${formatINR(bill.amount)}</span>` : ''}
+    <div class="bill-line">
+      ${bill
+    ? `<button type="button" class="amount-btn" aria-label="Edit ${escapeHtml(label)} bill of ${formatINR(bill.amount)}">${formatINR(bill.amount)}<svg class="icon"><use href="#i-pencil"/></svg></button>`
+    : `<input type="number" class="amount-input" data-card="${escapeHtml(cardId)}" min="0" step="0.01" inputmode="decimal" enterkeyhint="done" placeholder="₹ Amount" aria-label="${escapeHtml(label)} bill amount">`}
+      ${canOpenApps && card.app ? `<button type="button" class="text-btn open-app">${escapeHtml(appName(card.app))}</button>` : ''}
+      ${bill ? '' : `<button type="button" class="no-bill" title="No bill" aria-label="No ${escapeHtml(label)} bill this time"><svg class="icon"><use href="#i-none"/></svg></button>`}
+    </div>
   `;
-  const paidTitle = `${cardLabel(card)} bill paid`;
+  // Keeps the focus in the amount box, so a tap here does not also save a half-typed amount.
+  li.querySelectorAll('button').forEach((btn) => btn.addEventListener('mousedown', (e) => e.preventDefault()));
+
+  const input = li.querySelector('.amount-input');
+  const takeAmount = () => {
+    const amount = parseFloat(input.value) || 0;
+    input.value = '';
+    return amount;
+  };
+  input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  input?.addEventListener('blur', () => {
+    // Not when the row is being redrawn, or when switching to the bank app to look up the amount.
+    if (redrawing || !document.hasFocus()) return;
+    const amount = takeAmount();
+    if (amount > 0) addBill(due, amount);
+  });
+
+  const paidTitle = `${label} bill paid`;
   li.querySelector('.paid-btn').addEventListener('click', () =>
-    (bill ? markPaid('creditCards', id, bill, paidTitle) : markExpectedPaid(due, paidTitle)));
-  li.querySelector('.edit-btn').addEventListener('click', () =>
-    (bill ? editTransaction('creditCards', id, `${cardLabel(card)} bill`) : addAmount(due)));
+    (bill ? markPaid('creditCards', id, bill, paidTitle) : markExpectedPaid(due, paidTitle, takeAmount())));
+  li.querySelector('.amount-btn')?.addEventListener('click', () => editTransaction('creditCards', id, `${label} bill`));
   li.querySelector('.no-bill')?.addEventListener('click', () => skipBill(due));
   li.querySelector('.open-app')?.addEventListener('click', () => openApp(card.app, `The ${card.bank} app`));
   return li;
 }
 
-function addAmount({ cardId }) {
-  if (window.location.pathname !== '/cards') navigateTo('/cards');
-  selectCard(cardId);
-  $('cc-bill-amount').focus();
+// Redraws a list of bills without losing an amount that is being typed.
+let redrawing = false;
+function drawBills(list, rows) {
+  const active = document.activeElement;
+  const typing = list.contains(active) && active.matches('.amount-input') ? active : null;
+  redrawing = true;
+  list.replaceChildren(...rows);
+  redrawing = false;
+  const input = typing && [...list.querySelectorAll('.amount-input')].find((el) => el.dataset.card === typing.dataset.card);
+  if (input) {
+    input.value = typing.value;
+    input.focus({ preventScroll: true });
+  }
+}
+
+function addBill({ cardId, card, billDate, dueDate }, amount) {
+  const bill = push(userRef('transactions/creditCards'), {
+    cardId, amount, billDate, dueDate, dateAdded: new Date().toISOString(), isPaid: false
+  });
+  showToast(`${cardLabel(card)}: ${formatINR(amount)} added`, () => remove(bill));
 }
 
 function skipBill({ cardId, card, billDate }) {
@@ -514,7 +569,7 @@ function skipBill({ cardId, card, billDate }) {
 function renderCards() {
   const due = allDue();
   const noAmount = due.filter(({ bill }) => !bill).length;
-  $('cc-list').replaceChildren(...due.map(billRow));
+  drawBills($('cc-list'), due.map(billRow));
   $('cc-total-amount').textContent = formatINR(due.reduce((sum, { bill }) => sum + (bill?.amount || 0), 0));
   $('cc-total-label').textContent = `Unpaid credit card bills${noAmount ? `, plus ${noAmount} without an amount` : ''}`;
   $('cc-empty-state').classList.toggle('hidden', due.length > 0);
@@ -541,7 +596,7 @@ function renderPending() {
       [['Open', 'text-btn', () => navigateTo('/people')]]
     ));
   }
-  $('home-pending').replaceChildren(...rows);
+  drawBills($('home-pending'), rows);
 
   const later = due.length - soon.length;
   const note = !billsLoaded ? 'Loading…'
@@ -639,14 +694,15 @@ function renderDeals() {
     const li = document.createElement('li');
     li.innerHTML = `
       ${paidButton(`Settle deal with ${person.name}`)}
-      <div class="item-main">
-        <div class="item-name">${escapeHtml(person.name)}</div>
-        <div class="item-subtext">${escapeHtml(deal.remarks || 'No remarks')}</div>
-        <div class="item-actions"><button type="button" class="text-btn edit-btn">Edit</button></div>
-      </div>
-      <span class="item-amount ${given ? 'given-amount' : 'taken-amount'}">${given ? '+' : '-'}${formatINR(deal.amount)}</span>
+      <button type="button" class="deal-btn" title="Edit">
+        <span class="item-main">
+          <span class="item-name">${escapeHtml(person.name)}</span>
+          <span class="item-subtext">${escapeHtml(deal.remarks || 'No remarks')}</span>
+        </span>
+        <span class="item-amount ${given ? 'given-amount' : 'taken-amount'}">${given ? '+' : '-'}${formatINR(deal.amount)}</span>
+      </button>
     `;
-    li.querySelector('.edit-btn').addEventListener('click', () => editTransaction('personalDeals', id, `Deal with ${person.name}`));
+    li.querySelector('.deal-btn').addEventListener('click', () => editTransaction('personalDeals', id, `Deal with ${person.name}`));
     li.querySelector('.paid-btn').addEventListener('click', () =>
       markPaid('personalDeals', id, deal, given ? `${person.name} paid you back` : `Paid back ${person.name}`));
     return li;
@@ -691,10 +747,10 @@ async function markPaid(kind, id, txn, title, isNew = false) {
 }
 
 // A bill can be paid before its amount is known; the amount is then 0.
-function markExpectedPaid({ cardId, billDate, dueDate }, title) {
+function markExpectedPaid({ cardId, billDate, dueDate }, title, amount) {
   const now = new Date().toISOString();
   const id = push(userRef('transactions/creditCards')).key;
-  return markPaid('creditCards', id, { cardId, amount: 0, billDate, dueDate, dateAdded: now }, title, true);
+  return markPaid('creditCards', id, { cardId, amount, billDate, dueDate, dateAdded: now }, title, true);
 }
 
 function markUnpaid(payment, day) {
