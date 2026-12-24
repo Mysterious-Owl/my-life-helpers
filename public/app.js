@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getDatabase, ref, push, onValue, remove, update, set } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
-import { startLogs, stopLogs, showToast, onSeriesChange, colorOf, todayTotal, describeAmount, logToday, showToday } from "/logs.js";
+import { startLogs, stopLogs, showToast, onSeriesChange, editSeries, colorOf, todayTotal, describeAmount, logToday, showToday } from "/logs.js";
 import { dayKey, addDays, daysBetween, billDates, newBillDates, expectedBill } from "/bills.js";
 
 // Your web app's Firebase configuration
@@ -40,6 +40,7 @@ let deals = {};
 let logSeries = [];
 let billsLoaded = false;
 let editingCardId = null;
+let editingPersonId = null;
 let unsubscribe = [];
 
 const userRef = (path) => ref(db, `users/${currentUser.uid}/${path}`);
@@ -47,40 +48,71 @@ const userRef = (path) => ref(db, `users/${currentUser.uid}/${path}`);
 // --- Routing ---
 const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/cards': 'cards', '/people': 'people', '/apps': 'apps', '/config': 'config' };
 
+const SETTINGS = ['series', 'buttons', 'cards', 'reminders', 'people', 'apps'];
+
 function navigateTo(path) {
-  window.history.pushState({}, "", path);
+  window.history.pushState({ inApp: true }, "", path);
   handleRoute();
+  window.scrollTo(0, 0);
 }
 
 function handleRoute() {
   const signedIn = Boolean(currentUser);
   let path = window.location.pathname;
-  if (signedIn && !SCREENS[path]) {
+  let section = path.startsWith('/config/') ? path.slice('/config/'.length) : null;
+  if (signedIn && !SCREENS[path] && !SETTINGS.includes(section)) {
     // /debt-tracker is the old address of the cards page.
-    path = path === '/debt-tracker' ? '/cards' : '/home';
+    path = path === '/debt-tracker' ? '/cards' : section === null ? '/home' : '/config';
+    section = null;
     window.history.replaceState({}, "", path);
   }
+  document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
 
   $('login-screen').classList.toggle('hidden', signedIn || !authKnown);
   $('navbar').classList.toggle('hidden', !signedIn);
   for (const [route, name] of Object.entries(SCREENS)) {
-    const active = signedIn && route === path;
+    const active = signedIn && (route === path || (section !== null && route === '/config'));
     $(`${name}-screen`).classList.toggle('hidden', !active);
     $(`nav-${name}`).classList.toggle('active', active);
+    if (active) $(`nav-${name}`).setAttribute('aria-current', 'page');
+    else $(`nav-${name}`).removeAttribute('aria-current');
   }
+  // Phones show the menu or one section, wide screens the menu beside a section.
+  $('config-screen').classList.toggle('in-section', section !== null);
+  const shown = section || 'series';
+  SETTINGS.forEach((name) => $(`settings-${name}`).classList.toggle('hidden', name !== shown));
+  document.querySelectorAll('.menu-row[href]').forEach((row) =>
+    row.classList.toggle('active', row.getAttribute('href') === `/config/${shown}`));
+
   if (path === '/home') showToday();
-  if (signedIn && path === '/config') loadInstalledApps();
+  if (signedIn && (section === 'cards' || section === 'apps')) loadInstalledApps();
 }
 
-// Intercept Nav clicks
-document.querySelectorAll('.nav-link').forEach(link => {
+// Links inside the app change the screen without loading the page again
+document.querySelectorAll('.nav-link, .nav-link-inline, .menu-row[href], .back').forEach((link) => {
   link.addEventListener('click', (e) => {
     e.preventDefault();
-    navigateTo(link.getAttribute('href'));
-    window.scrollTo(0, 0);
+    // Back to the menu that opened this section, so the phone's back button does not return here.
+    if (link.matches('.back') && window.history.state?.inApp) window.history.back();
+    else navigateTo(link.getAttribute('href'));
   });
 });
 window.addEventListener('popstate', handleRoute);
+
+// --- Dialogs ---
+// What has to be ready before a form opens for something new
+const beforeOpen = {
+  'card-dialog': () => fillCardForm(null),
+  'person-dialog': () => fillPersonForm(null),
+  'app-dialog': () => loadInstalledApps(),
+  'series-dialog': () => editSeries(null),
+};
+document.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', () => {
+  btn.closest('dialog')?.close();
+  beforeOpen[btn.dataset.open]?.();
+  if (!$(btn.dataset.open).open) $(btn.dataset.open).showModal();
+}));
+document.querySelectorAll('[data-close]').forEach((btn) => btn.addEventListener('click', () => btn.closest('dialog').close()));
 
 // --- Auth ---
 // Firebase checks a saved login over the internet, which takes seconds. So the
@@ -186,10 +218,27 @@ function loadConfig() {
   }));
 }
 
-function resetCardForm() {
-  editingCardId = null;
+function fillCardForm(id) {
+  const card = creditCards[id];
+  editingCardId = card ? id : null;
   $('config-cc-form').reset();
-  $('config-cc-submit').textContent = 'Add card';
+  $('card-dialog-title').textContent = card ? card.name : 'Add a card';
+  $('config-cc-remove').classList.toggle('hidden', !card);
+  loadInstalledApps();
+  if (canOpenApps) selectApp($('config-cc-app'), card?.app, card?.bank);
+  if (!card) return;
+  $('config-cc-name').value = card.name;
+  $('config-cc-bank').value = card.bank;
+  $('config-cc-bill').value = card.billDay || '';
+  $('config-cc-due').value = card.dueDay;
+}
+
+function fillPersonForm(id) {
+  const person = people[id];
+  editingPersonId = person ? id : null;
+  $('person-dialog-title').textContent = person ? person.name : 'Add a person';
+  $('config-person-name').value = person ? person.name : '';
+  $('config-person-remove').classList.toggle('hidden', !person);
 }
 
 $('config-cc-form').addEventListener('submit', async (e) => {
@@ -203,7 +252,7 @@ $('config-cc-form').addEventListener('submit', async (e) => {
   };
   if (canOpenApps) data.app = $('config-cc-app').value || null;
   const id = editingCardId;
-  resetCardForm();
+  $('card-dialog').close();
   showToast(`${data.name} saved`);
   if (id) await update(userRef(`config/creditCards/${id}`), data);
   else await push(userRef('config/creditCards'), data);
@@ -213,8 +262,11 @@ $('config-person-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!currentUser) return;
   const name = $('config-person-name').value;
-  $('config-person-form').reset();
-  await push(userRef('config/people'), { name });
+  const id = editingPersonId;
+  $('person-dialog').close();
+  showToast(`${name} saved`);
+  if (id) await update(userRef(`config/people/${id}`), { name });
+  else await push(userRef('config/people'), { name });
 });
 
 $('config-reminders-form').addEventListener('change', async () => {
@@ -240,40 +292,44 @@ function configRow(html, actions) {
 }
 
 function removeConfig(path) {
-  if (confirm('Remove this configuration? Active transactions will lose their name reference.')) {
-    remove(userRef(`config/${path}`));
-  }
+  if (!confirm('Remove this configuration? Active transactions will lose their name reference.')) return;
+  remove(userRef(`config/${path}`));
+  document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
+}
+$('config-cc-remove').addEventListener('click', () => removeConfig(`creditCards/${editingCardId}`));
+$('config-person-remove').addEventListener('click', () => removeConfig(`people/${editingPersonId}`));
+
+// A row that opens its form when tapped
+function editRow(html, onClick) {
+  const li = document.createElement('li');
+  li.innerHTML = `<button type="button" class="menu-row">${html}</button>`;
+  li.firstElementChild.addEventListener('click', onClick);
+  return li;
 }
 
 function renderConfig() {
-  $('config-cc-list').replaceChildren(...Object.entries(creditCards).map(([id, card]) => configRow(
-    `<strong>${escapeHtml(card.name)}</strong> (${escapeHtml(card.bank)})<br><span class="item-subtext">${
-      card.billDay ? `Bill on ${ordinal(card.billDay)}, due on ${ordinal(card.dueDay)}` : `Due on ${ordinal(card.dueDay)}. No bill date yet`}</span>`,
-    [
-      ['Edit', 'text-btn', () => {
-        editingCardId = id;
-        $('config-cc-name').value = card.name;
-        $('config-cc-bank').value = card.bank;
-        $('config-cc-bill').value = card.billDay || '';
-        $('config-cc-due').value = card.dueDay;
-        if (canOpenApps) selectApp($('config-cc-app'), card.app, card.bank);
-        $('config-cc-submit').textContent = 'Save card';
-        $('config-cc-bill').focus();
-      }],
-      ['Remove', 'text-btn danger', () => {
-        if (editingCardId === id) resetCardForm();
-        removeConfig(`creditCards/${id}`);
-      }]
-    ]
+  $('config-cc-list').replaceChildren(...Object.entries(creditCards).map(([id, card]) => editRow(
+    `<span>${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(card.bank.replace(/ Bank$/, ''))}</span></span>
+     <small>${card.billDay ? `${ordinal(card.billDay)}, due ${ordinal(card.dueDay)}` : `Due ${ordinal(card.dueDay)}, no bill date`}</small>`,
+    () => {
+      fillCardForm(id);
+      $('card-dialog').showModal();
+    }
   )));
 
-  $('config-person-list').replaceChildren(...Object.entries(people).map(([id, person]) => configRow(
-    escapeHtml(person.name),
-    [['Remove', 'text-btn danger', () => removeConfig(`people/${id}`)]]
+  $('config-person-list').replaceChildren(...Object.entries(people).map(([id, person]) => editRow(
+    `<span>${escapeHtml(person.name)}</span>`,
+    () => {
+      fillPersonForm(id);
+      $('person-dialog').showModal();
+    }
   )));
 
   $('config-grace').value = reminders.graceDays;
   $('config-alarm').value = reminders.alarmTime;
+  $('menu-cards').textContent = Object.keys(creditCards).length;
+  $('menu-people').textContent = Object.keys(people).length;
+  $('menu-reminders').textContent = `${reminders.graceDays} days, ${reminders.alarmTime}`;
   renderQuickButtons();
 }
 
@@ -338,6 +394,7 @@ function renderApps() {
   $('apps-hidden-note').classList.toggle('hidden', hidden === 0);
   $('apps-hidden-note').textContent = `${hidden} more ${hidden === 1 ? 'opens' : 'open'} only from the My Life Helpers Android app${native ? ', version 2.3 or later' : ''}.`;
 
+  $('menu-apps').textContent = all.length;
   $('config-app-list').replaceChildren(...all.map(([id, app]) => configRow(
     `<strong>${escapeHtml(app.name)}</strong><br><span class="item-subtext">${escapeHtml(app.url || 'Android app')}</span>`,
     [['Remove', 'text-btn danger', () => {
@@ -371,6 +428,7 @@ $('config-app-form').addEventListener('submit', async (e) => {
   if (!currentUser) return;
   const { value, text } = $('config-app').selectedOptions[0];
   $('config-app-form').reset();
+  $('app-dialog').close();
   if (Object.values(myApps).some((app) => app.package === value)) return showToast(`${text} is already in My apps`);
   showToast(`${text} added to My apps`);
   await push(userRef('config/apps'), { name: text, package: value });
@@ -383,6 +441,7 @@ $('config-link-form').addEventListener('submit', async (e) => {
   const url = $('config-link-url').value;
   if (!name) return;
   $('config-link-form').reset();
+  $('app-dialog').close();
   showToast(`${name} added to My apps`);
   await push(userRef('config/apps'), { name, url });
 });
@@ -409,6 +468,7 @@ function renderQuickButtons() {
 
 onSeriesChange((list) => {
   logSeries = list;
+  $('menu-series').textContent = `${list.length} on`;
   renderQuickButtons();
   renderHomeLog();
   notifyNative();
@@ -455,6 +515,7 @@ $('add-cc-bill-form').addEventListener('submit', async (e) => {
   if (!cardId || isNaN(amount) || !dueDate) return;
   const { billDate } = suggestDates();
   $('add-cc-bill-form').reset();
+  $('bill-dialog').close();
   await push(userRef('transactions/creditCards'), {
     cardId, amount, billDate, dueDate, dateAdded: new Date().toISOString(), isPaid: false
   });
@@ -571,7 +632,7 @@ function renderCards() {
   const noAmount = due.filter(({ bill }) => !bill).length;
   drawBills($('cc-list'), due.map(billRow));
   $('cc-total-amount').textContent = formatINR(due.reduce((sum, { bill }) => sum + (bill?.amount || 0), 0));
-  $('cc-total-label').textContent = `Unpaid credit card bills${noAmount ? `, plus ${noAmount} without an amount` : ''}`;
+  $('cc-total-label').textContent = `to pay${noAmount ? `, plus ${noAmount} without amount` : ''}`;
   $('cc-empty-state').classList.toggle('hidden', due.length > 0);
 
   const undated = Object.values(creditCards).filter((card) => !card.billDay).map((card) => card.name);
@@ -592,22 +653,26 @@ function renderPending() {
   if (open.length) {
     const net = open.reduce((sum, deal) => sum + (deal.type === 'given' ? deal.amount : -deal.amount), 0);
     rows.push(configRow(
-      `<strong>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</strong><br><span class="item-subtext">${net < 0 ? 'You owe' : 'You are owed'} ${formatINR(Math.abs(net))}, net</span>`,
+      `<strong>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</strong> <span class="item-subtext">${net < 0 ? 'you owe' : 'owed'} ${formatINR(Math.abs(net))} net</span>`,
       [['Open', 'text-btn', () => navigateTo('/people')]]
+    ));
+  }
+  const later = due.length - soon.length;
+  if (later) {
+    rows.splice(soon.length, 0, configRow(
+      `${later} ${soon.length ? 'more ' : ''}${later === 1 ? 'bill' : 'bills'} due later`,
+      [['See all', 'text-btn', () => navigateTo('/cards')]]
     ));
   }
   drawBills($('home-pending'), rows);
 
-  const later = due.length - soon.length;
-  const note = !billsLoaded ? 'Loading…'
-    : later ? `${rows.length ? 'Also' : 'Nothing urgent.'} ${later} ${later === 1 ? 'bill is' : 'bills are'} due later.`
-    : rows.length ? '' : 'Nothing pending.';
+  const note = !billsLoaded ? 'Loading…' : rows.length ? '' : 'Nothing pending.';
   $('home-pending-note').textContent = note;
   $('home-pending-note').classList.toggle('hidden', !note);
 
   const todo = soon.length;
   $('home-title').textContent = !billsLoaded ? 'Home' : todo ? `${todo} pending` : 'All clear';
-  $('home-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('home-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long' });
 }
 
 function renderHomeLog() {
@@ -626,8 +691,8 @@ function renderHomeLog() {
     btn.innerHTML = '<span class="log-emoji"></span><span class="log-name"></span><span class="log-total"></span>';
     btn.children[0].textContent = s.emoji;
     btn.children[1].textContent = s.name;
-    btn.children[2].textContent = total > 0 ? `${describeAmount(total, s.unit)} today`
-      : s.askAmount || s.askTime ? 'Tap to enter' : `Tap for ${describeAmount(s.amounts[0], s.unit)}`;
+    btn.children[2].textContent = total > 0 ? describeAmount(total, s.unit)
+      : s.askAmount || s.askTime ? '' : `+${describeAmount(s.amounts[0], s.unit)}`;
     btn.addEventListener('click', () => (s.askAmount || s.askTime ? askThenLog(id, s) : logToday(id, s.amounts[0])));
     return btn;
   }));
@@ -651,12 +716,6 @@ function askThenLog(id, s) {
   dialog.showModal();
 }
 
-document.querySelectorAll('[data-go]').forEach((btn) => btn.addEventListener('click', () => {
-  navigateTo(btn.dataset.go);
-  $(btn.dataset.focus).scrollIntoView({ block: 'center' });
-  $(btn.dataset.focus).focus();
-}));
-
 // --- People ---
 $('deal-type-btn').addEventListener('click', () => setDealType($('deal-type-btn').dataset.type === 'given' ? 'taken' : 'given'));
 
@@ -678,6 +737,7 @@ $('add-deal-form').addEventListener('submit', async (e) => {
   const remarks = $('deal-remarks').value;
   if (!personId || isNaN(amount)) return;
   $('add-deal-form').reset();
+  $('deal-dialog').close();
   setDealType('given');
   await push(userRef('transactions/personalDeals'), {
     personId, type, amount, remarks, dateAdded: new Date().toISOString(), isPaid: false
@@ -708,7 +768,7 @@ function renderDeals() {
     return li;
   }));
   $('deals-total-amount').textContent = formatINR(Math.abs(total));
-  $('deals-total-label').textContent = total < 0 ? 'You owe, net' : 'You are owed, net';
+  $('deals-total-label').textContent = total < 0 ? 'you owe, net' : 'owed to you, net';
   $('deals-empty-state').classList.toggle('hidden', open.length > 0);
   renderPending();
 }

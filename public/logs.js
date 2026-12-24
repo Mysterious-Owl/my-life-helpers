@@ -26,6 +26,7 @@ let stopEntries = null;
 let toastTimer = null;
 let editPayment = null;   // from app.js, edits the bill or deal behind a payment entry
 let seriesListener = null;
+let editingSeries = null; // id of the series open in the form, null for a new one
 let quickLogSignature = null;
 let quickLogCards = {}; // series id -> the elements that change with each entry
 
@@ -66,6 +67,18 @@ export function colorOf(id) {
   if (id === 'water') return 'blue';
   return COLORS[[...id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % COLORS.length];
 }
+
+// Ready to use, but off until switched on in Settings. Saved to the account only then.
+const DEFAULT_SERIES = {
+  'water': { name: 'Water', emoji: '💧', unit: 'ml', amounts: [250, 500], goal: 2500, color: 'blue' },
+  'vitamin-d': { name: 'Vitamin D', emoji: '💊', unit: '', amounts: [1], goal: null, color: 'yellow' },
+  'walk': { name: 'Walk', emoji: '🚶', unit: 'km', amounts: [2, 5], goal: 5, color: 'green' },
+  'coffee': { name: 'Coffee', emoji: '☕', unit: '', amounts: [1], goal: null, color: 'coral' },
+  'exercise': { name: 'Exercise', emoji: '🏋️', unit: 'min', amounts: [30, 45], goal: 30, color: 'violet' },
+  'sleep': { name: 'Sleep', emoji: '😴', unit: 'h', amounts: [7, 8], goal: 8, color: 'violet', askAmount: true },
+  'reading': { name: 'Reading', emoji: '📖', unit: 'pages', amounts: [10, 20], goal: null, color: 'pink' },
+  'fruit': { name: 'Fruit', emoji: '🍎', unit: '', amounts: [1], goal: 2, color: 'coral' },
+};
 
 const totalFor = (day, id) => dayEntries(day)
   .filter(([, e]) => e.seriesId === id)
@@ -294,54 +307,52 @@ function renderQuickLog() {
 
   for (const [id, s] of list) {
     const total = totalFor(day, id);
-    const { number, target, fill } = quickLogCards[id];
+    const { number, target, band } = quickLogCards[id];
     number.textContent = formatNumber(total);
-    if (!s.goal) target.textContent = s.unit || 'times';
-    else if (total >= s.goal) target.textContent = `Goal of ${formatAmount(s.goal, s.unit)} reached`;
-    else target.textContent = `of ${formatAmount(s.goal, s.unit)}`;
-    if (fill) {
-      fill.style.height = `${Math.min(100, (total / s.goal) * 100)}%`;
-      fill.classList.toggle('empty', total === 0);
-    }
+    target.textContent = s.goal ? `of ${formatAmount(s.goal, s.unit)}` : s.unit || (total === 1 ? 'time' : 'times');
+    band.style.setProperty('--done', `${s.goal ? Math.min(100, (total / s.goal) * 100) : 0}%`);
   }
 }
 
 function buildQuickLogCards(list) {
   quickLogCards = {};
   $('quick-log-list').replaceChildren(...list.map(([id, s]) => {
-    const number = el('div', { className: 'series-total' });
-    const target = el('div', { className: 'series-target' });
-    const fill = s.goal ? el('div', { className: 'progress-fill' }) : null;
-    quickLogCards[id] = { number, target, fill };
-    const card = el('section', { className: `series-card c-${colorOf(id)}` },
-      el('div', { className: 'series-info' },
-        el('h2', { className: 'series-name', textContent: `${s.emoji} ${s.name}` }),
-        number,
-        target
-      )
-    );
-
-    if (fill) card.append(fill);
-
-    const buttons = s.amounts.map((amount) => {
-      const btn = el('button', { type: 'button', className: 'btn chip-btn', textContent: `+${formatAmount(amount, s.unit)}` });
-      btn.addEventListener('click', () => logEntry(id, amount, activeDay()));
-      return btn;
-    });
-    const input = el('input', { type: 'number', step: 'any', min: '0', required: true, placeholder: 'Other', ariaLabel: `Other amount of ${s.name}` });
+    const number = el('strong', { className: 'series-total' });
+    const target = el('span', { className: 'series-target' });
+    const input = el('input', { type: 'number', step: 'any', min: '0', required: true, placeholder: s.unit ? `Amount in ${s.unit}` : 'How many', ariaLabel: `Other amount of ${s.name}` });
+    input.inputMode = 'decimal';
     const time = s.askTime ? el('input', { type: 'time', ariaLabel: `Time of ${s.name}, empty for now` }) : null;
-    const other = el('form', { className: `other-form${time ? ' with-time' : ''}` }, input, ...(time ? [time] : []),
-      el('button', { type: 'submit', className: 'btn chip-btn', textContent: '✔', ariaLabel: 'Log other amount' }));
+    const other = el('form', { className: 'other-form hidden' }, input, ...(time ? [time] : []),
+      el('button', { type: 'submit', className: 'btn primary-btn', textContent: 'Log' }));
     other.addEventListener('submit', (e) => {
       e.preventDefault();
       const amount = parseFloat(input.value);
       if (!(amount > 0)) return;
       logEntry(id, amount, activeDay(), time?.value);
       other.reset();
+      other.classList.add('hidden');
     });
 
-    card.append(el('div', { className: 'chip-list' }, ...buttons, other));
-    return card;
+    const buttons = s.amounts.map((amount) => {
+      const btn = el('button', { type: 'button', className: 'amount-chip', textContent: `+${formatNumber(amount)}`, ariaLabel: `Log ${formatAmount(amount, s.unit)} of ${s.name}` });
+      btn.addEventListener('click', () => logEntry(id, amount, activeDay()));
+      return btn;
+    });
+    const more = el('button', { type: 'button', className: 'icon-btn', ariaLabel: `Log another amount of ${s.name}` });
+    more.innerHTML = '<svg class="icon"><use href="#i-pencil"/></svg>';
+    more.addEventListener('click', () => {
+      if (!other.classList.toggle('hidden')) input.focus();
+    });
+
+    const band = el('section', { className: `band c-${colorOf(id)}` },
+      el('span', { className: 'series-emoji', textContent: s.emoji }),
+      el('div', { className: 'series-info' },
+        el('h2', { className: 'series-name', textContent: s.name }),
+        el('div', {}, number, ' ', target)),
+      el('div', { className: 'amount-chips' }, ...buttons, more),
+      other);
+    quickLogCards[id] = { number, target, band };
+    return band;
   }));
 }
 
@@ -403,8 +414,8 @@ function renderDay() {
     });
     return el('li', { className: `c-${colorOf(entry.seriesId)}` },
       el('div', { className: 'entry-main' },
-        el('div', { className: 'entry-name', textContent: `${s.emoji} ${s.name}` }),
-        el('div', { className: 'entry-time', textContent: formatTime(entry.at) })
+        el('span', { className: 'entry-name', textContent: `${s.emoji} ${s.name}` }), ' ',
+        el('span', { className: 'entry-time', textContent: formatTime(entry.at) })
       ),
       el('strong', { textContent: formatAmount(entry.amount, s.unit) }),
       del
@@ -419,8 +430,8 @@ function paymentRow(entry, day) {
   edit.addEventListener('click', () => editPayment(entry, day));
   return el('li', { className: 'payment' },
     el('div', { className: 'entry-main' },
-      el('div', { className: 'entry-name', textContent: entry.title }),
-      el('div', { className: 'entry-time', textContent: formatTime(entry.at) })
+      el('span', { className: 'entry-name', textContent: entry.title }), ' ',
+      el('span', { className: 'entry-time', textContent: formatTime(entry.at) })
     ),
     el('strong', { textContent: entry.amount ? entry.amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' }) : '' }),
     edit
@@ -429,32 +440,51 @@ function paymentRow(entry, day) {
 
 // --- Rendering: config screen ---
 function renderSeriesConfig() {
-  $('config-series-list').replaceChildren(...activeSeries().map(([id, s]) => {
-    const edit = el('button', { type: 'button', className: 'text-btn', textContent: 'Edit' });
+  if (!server.series) return;
+  // What is on comes first, then what was switched off and the ready-made ones.
+  const all = Object.entries({ ...DEFAULT_SERIES, ...series });
+  const isOn = (id) => Boolean(series[id] && !series[id].archived);
+  const rows = [...all.filter(([id]) => isOn(id)), ...all.filter(([id]) => !isOn(id))];
+  $('config-series-list').replaceChildren(...rows.map(([id, s]) => {
+    const edit = el('button', { type: 'button', className: 'menu-row' },
+      el('span', { className: 'series-emoji', textContent: s.emoji }),
+      el('span', { textContent: s.name }),
+      el('small', { textContent: s.goal ? `${formatAmount(s.goal, s.unit)} a day` : '' }));
     edit.addEventListener('click', () => {
-      $('config-series-name').value = s.name;
-      $('config-series-emoji').value = s.emoji;
-      $('config-series-unit').value = s.unit;
-      $('config-series-amounts').value = s.amounts.join(', ');
-      $('config-series-goal').value = s.goal || '';
-      document.querySelector(`input[name="series-color"][value="${colorOf(id)}"]`).checked = true;
-      $('config-series-ask-amount').checked = Boolean(s.askAmount);
-      $('config-series-ask-time').checked = Boolean(s.askTime);
-      $('config-series-name').focus();
+      editSeries(id);
+      $('series-dialog').showModal();
     });
-    const del = el('button', { type: 'button', className: 'text-btn danger', textContent: 'Remove' });
-    del.addEventListener('click', () => {
-      if (confirm(`Stop tracking ${s.name}? Past entries stay in your calendar.`)) {
-        save(`series/${id}`, { ...s, archived: true });
-      }
+    const toggle = el('input', { type: 'checkbox', className: 'switch', checked: isOn(id), ariaLabel: `Log ${s.name}` });
+    toggle.setAttribute('role', 'switch');
+    toggle.addEventListener('change', () => {
+      const { archived, ...data } = s;
+      save(`series/${id}`, toggle.checked ? data : { ...data, archived: true });
+      showToast(`${s.name} is ${toggle.checked ? 'on' : 'off'}`);
     });
-    return el('li', { className: `c-${colorOf(id)}` },
-      el('span', {}, el('span', { className: 'series-dot' }), `${s.emoji} ${s.name}`),
-      el('span', { className: 'row-actions' }, edit, del));
+    const li = el('li', { className: 'series-row' }, edit, toggle);
+    li.classList.toggle('off', !isOn(id));
+    return li;
   }));
 }
 
-const saveSeries = (data) => save(`series/${slugify(data.name)}`, data);
+// Fills the form with a series, or empties it for a new one.
+export function editSeries(id) {
+  const s = series[id] || DEFAULT_SERIES[id];
+  editingSeries = s ? id : null;
+  $('config-series-form').reset();
+  $('series-dialog-title').textContent = s ? `${s.emoji} ${s.name}` : 'Something to log';
+  if (!s) return;
+  $('config-series-name').value = s.name;
+  $('config-series-emoji').value = s.emoji;
+  $('config-series-unit').value = s.unit;
+  $('config-series-amounts').value = s.amounts.join(', ');
+  $('config-series-goal').value = s.goal || '';
+  document.querySelector(`input[name="series-color"][value="${series[id] ? colorOf(id) : s.color}"]`).checked = true;
+  $('config-series-ask-amount').checked = Boolean(s.askAmount);
+  $('config-series-ask-time').checked = Boolean(s.askTime);
+}
+
+const saveSeries = (data, id = slugify(data.name)) => save(`series/${id}`, data);
 
 // --- Events ---
 $('config-series-form').addEventListener('submit', (e) => {
@@ -474,15 +504,15 @@ $('config-series-form').addEventListener('submit', (e) => {
     color: form.elements['series-color'].value,
     askAmount: $('config-series-ask-amount').checked,
     askTime: $('config-series-ask-time').checked
-  });
+  }, editingSeries || undefined);
   if (saved) {
-    form.reset();
+    $('series-dialog').close();
     showToast(`${name} saved`);
   }
 });
 
 $('add-water-btn').addEventListener('click', () => {
-  if (uid) saveSeries({ name: 'Water', emoji: '💧', unit: 'ml', amounts: [250, 500], goal: 2500, color: 'blue' });
+  if (uid) saveSeries(DEFAULT_SERIES.water, 'water');
 });
 $('month-prev').addEventListener('click', () => shiftMonth(-1));
 $('month-next').addEventListener('click', () => shiftMonth(1));

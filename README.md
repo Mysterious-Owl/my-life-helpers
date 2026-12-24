@@ -13,7 +13,7 @@ A simple tool to track credit card bills and personal debts.
 
 ## Second App: Calendar & Logging
 
-Create series (water, medicine, gym...) in Config, log them with one tap on `/calendar`, and tap any day to see what happened.
+Switch on ready-made series (water, walk, coffee...) or create your own in Settings, log them with one tap on `/calendar`, and tap any day to see what happened.
 
 **On your phone:** open the site in Chrome, then menu -> "Add to Home screen" -> Install. Long-press the app icon and drag **Log Water** onto the home screen: each tap logs the first one-tap amount of the series named "Water". `/calendar?add=<series name in lowercase, spaces as dashes>` does the same for any series.
 
