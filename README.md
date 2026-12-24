@@ -2,7 +2,7 @@
 
 A suite of lightweight, frontend-only web applications powered by Firebase.
 
-## First App: Debt Tracker
+## First App: Cards & People
 
 A simple tool to track credit card bills and personal debts. 
 - Add debts with a title, category, due date, amount, and remarks.
@@ -18,6 +18,10 @@ Create series (water, medicine, gym...) in Config, log them with one tap on `/ca
 **On your phone:** open the site in Chrome, then menu -> "Add to Home screen" -> Install. Long-press the app icon and drag **Log Water** onto the home screen: each tap logs the first one-tap amount of the series named "Water". `/calendar?add=<series name in lowercase, spaces as dashes>` does the same for any series.
 
 **Offline:** after the first online visit the app opens without internet. Logs are saved on the device and sync when the app is next open with a connection. Finance still needs internet.
+
+**Android app:** `android/` (Android 12+) shows the website's own screens and adds what a website cannot do: a single series widget, an 8-button widget, bill notifications and the bill alarm. Website changes reach it without a new install. Build it with `cd android && ./gradlew assembleRelease` (needs the Android SDK and JDK 17+); the APK is in `app/build/outputs/apk/release/`. It is signed with the debug key of the computer that builds it, so build updates on the same computer.
+
+**Card bills:** each card has a bill day and a due day. A bill can be paid until the due date plus the grace days in Settings (3 by default). The rules are in `public/bills.js` and mirrored in `android/.../Bills.kt`; change both together.
 
 Logs live under `users/{uid}/logs` and are covered by the existing database rules.
 
