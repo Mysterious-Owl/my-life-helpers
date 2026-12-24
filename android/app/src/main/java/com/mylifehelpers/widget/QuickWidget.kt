@@ -17,7 +17,7 @@ class QuickWidget : AppWidgetProvider() {
         fun render(context: Context): RemoteViews {
             val store = Store.get(context)
             val views = RemoteViews(context.packageName, R.layout.quick_widget)
-            views.setOnClickPendingIntent(android.R.id.background, Reminders.openApp(context, "/calendar"))
+            views.setOnClickPendingIntent(android.R.id.background, Reminders.openApp(context, "/home"))
 
             val buttons = store.quickButtons()
             val empty = buttons.all { it == null }

@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         if (intent.hasExtra(EXTRA_PATH)) open(intent)
     }
 
-    private fun open(intent: Intent) = web.loadUrl(BuildConfig.WEB_URL + (intent.getStringExtra(EXTRA_PATH) ?: "/calendar"))
+    private fun open(intent: Intent) = web.loadUrl(BuildConfig.WEB_URL + (intent.getStringExtra(EXTRA_PATH) ?: "/home"))
 
     override fun onStop() {
         super.onStop()

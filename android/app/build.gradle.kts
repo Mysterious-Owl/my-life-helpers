@@ -11,8 +11,8 @@ android {
         applicationId = "com.mylifehelpers.widget"
         minSdk = 31
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = 4
+        versionName = "2.2"
 
         // Same public web config as public/app.js; access is guarded by login and database rules.
         buildConfigField("String", "API_KEY", "\"AIzaSyAbK97QU1v2D2Nnp4lCGaVQcSZKOFdngqg\"")

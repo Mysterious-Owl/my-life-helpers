@@ -62,7 +62,7 @@ class LogWidget : AppWidgetProvider() {
                 views.setViewVisibility(R.id.undo, View.GONE)
                 views.setInt(R.id.liquid, "setImageLevel", 0)
                 views.setOnClickPendingIntent(android.R.id.background,
-                    if (store.signedIn) openSetup(context, widgetId) else Reminders.openApp(context, "/calendar"))
+                    if (store.signedIn) openSetup(context, widgetId) else Reminders.openApp(context, "/home"))
                 return views
             }
 
@@ -95,7 +95,7 @@ class LogWidget : AppWidgetProvider() {
             }
             views.setViewVisibility(R.id.undo, if (store.canUndo(series.id)) View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(R.id.undo, Widgets.broadcast(context, Widgets.ACTION_UNDO, series.id))
-            views.setOnClickPendingIntent(android.R.id.background, Reminders.openApp(context, "/calendar"))
+            views.setOnClickPendingIntent(android.R.id.background, Reminders.openApp(context, "/home"))
             return views
         }
     }

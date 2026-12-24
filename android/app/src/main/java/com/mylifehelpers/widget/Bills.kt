@@ -60,9 +60,13 @@ class Bills(config: JSONObject, transactions: JSONObject) {
             if (billDate != null) billDates += cardId to billDate
 
             if (bill.optBoolean("isPaid")) null
-            else UnpaidBill(id, card.optString("name", "Credit card"), bill.optDouble("amount", 0.0), due, due.plusDays(graceDays))
+            else UnpaidBill(id, label(card), bill.optDouble("amount", 0.0), due, due.plusDays(graceDays))
         }.sortedBy { it.due }
     }
+
+    // With the bank, since "Airtel bill" alone could be the phone bill.
+    private fun label(card: JSONObject) =
+        if (card.has("name")) "${card.optString("name")} (${card.optString("bank")})" else "Credit card"
 
     private fun date(json: JSONObject, key: String) = runCatching { LocalDate.parse(json.getString(key)) }.getOrNull()
 
@@ -72,6 +76,6 @@ class Bills(config: JSONObject, transactions: JSONObject) {
         if (billDay < 1) return@mapNotNull null
         val statement = BillDates.statementToAdd(billDay, today) ?: return@mapNotNull null
         if ((id to statement) in billDates || card.optString("skippedBill") == statement.toString()) null
-        else MissingBill(id, card.optString("name"), statement)
+        else MissingBill(id, label(card), statement)
     }
 }

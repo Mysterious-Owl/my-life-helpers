@@ -86,8 +86,11 @@ object Reminders {
             }
             post(context, "due:${bill.id}", "${bill.card} bill is not paid", "${money(bill.amount)} was due ${day(bill.due)}. $grace")
         }
-        for (bill in bills.missing(today)) {
-            post(context, "missing:${bill.cardId}", "Add your ${bill.card} bill", "The ${day(bill.billDate)} bill has not been added yet.")
+        // One notification for all of them, as many cards can share a bill week.
+        val missing = bills.missing(today)
+        if (missing.isNotEmpty()) {
+            val title = if (missing.size == 1) "Add your ${missing[0].card} bill" else "Add ${missing.size} card bills"
+            post(context, "missing", title, missing.joinToString("\n") { "${it.card}: bill of ${day(it.billDate)}" })
         }
     }
 
@@ -101,7 +104,8 @@ object Reminders {
     }
 
     private fun removeResolved(context: Context, bills: Bills, today: LocalDate) {
-        val current = bills.unpaid.filter { it.due < today }.map { "due:${it.id}" } + bills.missing(today).map { "missing:${it.cardId}" }
+        val current = bills.unpaid.filter { it.due < today }.map { "due:${it.id}" } +
+            if (bills.missing(today).isEmpty()) emptyList() else listOf("missing")
         val manager = notifications(context)
         manager.activeNotifications.filter { it.tag != null && it.tag !in current }.forEach { manager.cancel(it.tag, it.id) }
         if (bills.unpaid.none { it.graceEnd <= today }) stopAlarm(context)

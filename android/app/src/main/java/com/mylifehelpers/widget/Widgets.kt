@@ -34,7 +34,11 @@ object Widgets {
 
         // Totals start again at midnight.
         val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, midnight + 1000, broadcast(context, ACTION_NEW_DAY))
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val newDay = broadcast(context, ACTION_NEW_DAY)
+        // Exact, because Android may delay a normal alarm by an hour.
+        if (alarms.canScheduleExactAlarms()) alarms.setExact(AlarmManager.RTC, midnight + 1000, newDay)
+        else alarms.set(AlarmManager.RTC, midnight + 1000, newDay)
     }
 
     // The data URI makes each button's intent distinct; extras alone would not.
