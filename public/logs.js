@@ -60,7 +60,7 @@ const slugify = (name) => name.trim().toLowerCase().replace(/[.#$\[\]\/\s\x00-\x
 
 // The Android widget uses the same names and the same fallback (see Store.kt).
 const COLORS = ['blue', 'coral', 'green', 'yellow', 'violet', 'pink'];
-function colorOf(id) {
+export function colorOf(id) {
   const chosen = series[id]?.color;
   if (COLORS.includes(chosen)) return chosen;
   if (id === 'water') return 'blue';
@@ -207,6 +207,12 @@ function shiftMonth(delta) {
   const key = dayKey(first);
   selectDay(key.slice(0, 7) === todayKey().slice(0, 7) ? todayKey() : key);
 }
+
+// For the Home page, which always deals with today.
+export const todayTotal = (id) => totalFor(todayKey(), id);
+export const describeAmount = formatAmount;
+export const logToday = (id, amount, time) => logEntry(id, amount, todayKey(), time);
+export const showToday = () => { if (uid) selectDay(todayKey()); };
 
 export function onSeriesChange(listener) {
   seriesListener = listener;

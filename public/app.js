@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getDatabase, ref, push, onValue, remove, update, set } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
-import { startLogs, stopLogs, showToast, onSeriesChange } from "/logs.js";
+import { startLogs, stopLogs, showToast, onSeriesChange, colorOf, todayTotal, describeAmount, logToday, showToday } from "/logs.js";
 import { dayKey, addDays, daysBetween, billDates, newBillDates, missingBill } from "/bills.js";
 
 // Your web app's Firebase configuration
@@ -41,7 +41,7 @@ let unsubscribe = [];
 const userRef = (path) => ref(db, `users/${currentUser.uid}/${path}`);
 
 // --- Routing ---
-const SCREENS = { '/calendar': 'calendar', '/cards': 'cards', '/people': 'people', '/config': 'config' };
+const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/cards': 'cards', '/people': 'people', '/config': 'config' };
 
 function navigateTo(path) {
   window.history.pushState({}, "", path);
@@ -53,7 +53,7 @@ function handleRoute() {
   let path = window.location.pathname;
   if (signedIn && !SCREENS[path]) {
     // /debt-tracker is the old address of the cards page.
-    path = path === '/debt-tracker' ? '/cards' : '/calendar';
+    path = path === '/debt-tracker' ? '/cards' : '/home';
     window.history.replaceState({}, "", path);
   }
 
@@ -64,6 +64,7 @@ function handleRoute() {
     $(`${name}-screen`).classList.toggle('hidden', !active);
     $(`nav-${name}`).classList.toggle('active', active);
   }
+  if (path === '/home') showToday();
 }
 
 // Intercept Nav clicks
@@ -136,6 +137,7 @@ function loadConfig() {
     reminders = { graceDays: 3, alarmTime: '18:00', ...data.reminders };
     quickButtons = data.quickButtons || null;
     renderConfig();
+    renderHomeLog();
     renderSelects();
     renderCards();
     renderDeals();
@@ -160,9 +162,9 @@ $('config-cc-form').addEventListener('submit', async (e) => {
   };
   const id = editingCardId;
   resetCardForm();
+  showToast(`${data.name} saved`);
   if (id) await update(userRef(`config/creditCards/${id}`), data);
   else await push(userRef('config/creditCards'), data);
-  showToast(`${data.name} saved`);
 });
 
 $('config-person-form').addEventListener('submit', async (e) => {
@@ -252,6 +254,7 @@ function renderQuickButtons() {
 onSeriesChange((list) => {
   logSeries = list;
   renderQuickButtons();
+  renderHomeLog();
   notifyNative();
 });
 
@@ -301,59 +304,159 @@ $('add-cc-bill-form').addEventListener('submit', async (e) => {
   });
 });
 
-function renderCards() {
-  const today = dayKey(new Date());
-  const unpaid = Object.entries(bills).filter(([, bill]) => !bill.isPaid).map(([id, bill]) => {
+const cardLabel = (card) => `${card.name} (${card.bank})`;
+
+function unpaidBills() {
+  return Object.entries(bills).filter(([, bill]) => !bill.isPaid).map(([id, bill]) => {
     const card = creditCards[bill.cardId] || { name: 'Unknown Card', bank: '?', dueDay: 31 };
     return { id, bill, card, ...billDates(bill, card) };
   }).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+}
 
-  $('cc-list').replaceChildren(...unpaid.map(({ id, bill, card, dueDate }) => {
-    const daysLeft = daysBetween(today, dueDate);
-    const graceEnd = addDays(dueDate, reminders.graceDays);
-    let status = `Due ${shortDate(dueDate)}`;
-    if (daysLeft === 0) status = 'Due today';
-    if (daysLeft < 0) {
-      const past = daysBetween(graceEnd, today);
-      status = `Was due ${shortDate(dueDate)}. ` + (past > 0 ? `Grace ended ${shortDate(graceEnd)}`
-        : past === 0 ? 'Last grace day is today' : `Grace until ${shortDate(graceEnd)}`);
-    }
-    const li = document.createElement('li');
-    li.innerHTML = `
-      ${paidButton(`Mark ${card.name} bill paid`)}
-      <div class="item-main">
-        <div class="item-name">${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(card.bank)}</span></div>
-        <div class="item-subtext ${daysLeft <= 7 ? 'urgent-text' : ''}">${status}</div>
-      </div>
-      <span class="item-amount">${formatINR(bill.amount)}</span>
-    `;
-    li.querySelector('.paid-btn').addEventListener('click', () => markPaid('creditCards', id, bill, `${card.name} bill paid`));
-    return li;
-  }));
-  $('cc-total-amount').textContent = formatINR(unpaid.reduce((sum, { bill }) => sum + bill.amount, 0));
-  $('cc-empty-state').classList.toggle('hidden', unpaid.length > 0);
-
-  // Statements that should have been added by now
-  const missing = !billsLoaded ? [] : Object.entries(creditCards)
+// Statements that should have been added by now
+function missingBills() {
+  if (!billsLoaded) return [];
+  const today = dayKey(new Date());
+  return Object.entries(creditCards)
     .map(([id, card]) => ({ id, card, billDate: missingBill(id, card, Object.values(bills), today) }))
     .filter(({ billDate }) => billDate);
-  $('cc-missing').classList.toggle('hidden', missing.length === 0);
-  $('cc-missing-list').replaceChildren(...missing.map(({ id, card, billDate }) => configRow(
-    `<strong>${escapeHtml(card.name)}</strong><br><span class="item-subtext">Bill of ${shortDate(billDate)}</span>`,
+}
+
+function billRow({ id, bill, card, dueDate }) {
+  const today = dayKey(new Date());
+  const daysLeft = daysBetween(today, dueDate);
+  const graceEnd = addDays(dueDate, reminders.graceDays);
+  let status = `Due ${shortDate(dueDate)}`;
+  if (daysLeft === 0) status = 'Due today';
+  if (daysLeft < 0) {
+    const past = daysBetween(graceEnd, today);
+    status = `Was due ${shortDate(dueDate)}. ` + (past > 0 ? `Grace ended ${shortDate(graceEnd)}`
+      : past === 0 ? 'Last grace day is today' : `Grace until ${shortDate(graceEnd)}`);
+  }
+  const li = document.createElement('li');
+  li.innerHTML = `
+    ${paidButton(`Mark ${cardLabel(card)} bill paid`)}
+    <div class="item-main">
+      <div class="item-name">${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(card.bank)}</span></div>
+      <div class="item-subtext ${daysLeft <= 7 ? 'urgent-text' : ''}">${status}</div>
+    </div>
+    <span class="item-amount">${formatINR(bill.amount)}</span>
+  `;
+  li.querySelector('.paid-btn').addEventListener('click', () => markPaid('creditCards', id, bill, `${cardLabel(card)} bill paid`));
+  return li;
+}
+
+function missingRow({ id, card, billDate }) {
+  return configRow(
+    `<strong>${escapeHtml(card.name)}</strong> <span class="item-subtext">${escapeHtml(card.bank)}</span><br><span class="item-subtext">Bill of ${shortDate(billDate)} not added</span>`,
     [
-      ['Add', 'text-btn', () => { selectCard(id); $('cc-bill-amount').focus(); }],
+      ['Add', 'text-btn', () => {
+        if (window.location.pathname !== '/cards') navigateTo('/cards');
+        selectCard(id);
+        $('cc-bill-amount').focus();
+      }],
       ['No bill', 'text-btn', () => {
         update(userRef(`config/creditCards/${id}`), { skippedBill: billDate });
-        showToast(`${card.name}: no bill for ${shortDate(billDate)}`, () =>
+        showToast(`${cardLabel(card)}: no bill for ${shortDate(billDate)}`, () =>
           update(userRef(`config/creditCards/${id}`), { skippedBill: card.skippedBill || null }));
       }]
     ]
-  )));
+  );
+}
+
+function renderCards() {
+  const unpaid = unpaidBills();
+  $('cc-list').replaceChildren(...unpaid.map(billRow));
+  $('cc-total-amount').textContent = formatINR(unpaid.reduce((sum, { bill }) => sum + bill.amount, 0));
+  $('cc-empty-state').classList.toggle('hidden', unpaid.length > 0);
+
+  const missing = missingBills();
+  $('cc-missing').classList.toggle('hidden', missing.length === 0);
+  $('cc-missing-list').replaceChildren(...missing.map(missingRow));
 
   const undated = Object.values(creditCards).filter((card) => !card.billDay).map((card) => card.name);
   $('cc-undated').classList.toggle('hidden', undated.length === 0);
   $('cc-undated').textContent = `Set a bill date in Settings to get reminders for ${undated.join(', ')}.`;
+  renderPending();
 }
+
+// --- Home ---
+const SOON_DAYS = 7;
+
+function renderPending() {
+  const today = dayKey(new Date());
+  const unpaid = unpaidBills();
+  const soon = unpaid.filter(({ dueDate }) => daysBetween(today, dueDate) <= SOON_DAYS);
+  const missing = missingBills();
+  const open = Object.values(deals).filter((deal) => !deal.isPaid);
+  const rows = [...soon.map(billRow), ...missing.map(missingRow)];
+  if (open.length) {
+    const net = open.reduce((sum, deal) => sum + (deal.type === 'given' ? deal.amount : -deal.amount), 0);
+    rows.push(configRow(
+      `<strong>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</strong><br><span class="item-subtext">${net < 0 ? 'You owe' : 'You are owed'} ${formatINR(Math.abs(net))}, net</span>`,
+      [['Open', 'text-btn', () => navigateTo('/people')]]
+    ));
+  }
+  $('home-pending').replaceChildren(...rows);
+
+  const later = unpaid.length - soon.length;
+  const note = !billsLoaded ? 'Loading…'
+    : later ? `${rows.length ? 'Also' : 'Nothing urgent.'} ${later} ${later === 1 ? 'bill is' : 'bills are'} due later.`
+    : rows.length ? '' : 'Nothing pending.';
+  $('home-pending-note').textContent = note;
+  $('home-pending-note').classList.toggle('hidden', !note);
+
+  const todo = soon.length + missing.length;
+  $('home-title').textContent = !billsLoaded ? 'Home' : todo ? `${todo} pending` : 'All clear';
+  $('home-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function renderHomeLog() {
+  const byId = new Map(logSeries);
+  // The buttons chosen for the widget, or everything if none were chosen.
+  const chosen = [...new Set(quickButtons || [])].filter((id) => byId.has(id));
+  const ids = chosen.length ? chosen : [...byId.keys()];
+  $('home-log-empty').classList.toggle('hidden', ids.length > 0);
+  $('home-log').replaceChildren(...ids.map((id) => {
+    const s = byId.get(id);
+    const total = todayTotal(id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `log-btn c-${colorOf(id)}`;
+    btn.classList.toggle('logged', total > 0);
+    btn.innerHTML = '<span class="log-emoji"></span><span class="log-name"></span><span class="log-total"></span>';
+    btn.children[0].textContent = s.emoji;
+    btn.children[1].textContent = s.name;
+    btn.children[2].textContent = total > 0 ? `${describeAmount(total, s.unit)} today`
+      : s.askAmount || s.askTime ? 'Tap to enter' : `Tap for ${describeAmount(s.amounts[0], s.unit)}`;
+    btn.addEventListener('click', () => (s.askAmount || s.askTime ? askThenLog(id, s) : logToday(id, s.amounts[0])));
+    return btn;
+  }));
+}
+
+function askThenLog(id, s) {
+  const dialog = $('ask-dialog');
+  $('ask-form').reset();
+  $('ask-title').textContent = `${s.emoji} ${s.name}`;
+  $('ask-amount-label').textContent = s.unit ? `Amount in ${s.unit}` : 'How many';
+  $('ask-amount-group').classList.toggle('hidden', !s.askAmount);
+  $('ask-amount').required = Boolean(s.askAmount);
+  $('ask-time-group').classList.toggle('hidden', !s.askTime);
+  $('ask-time').value = new Date().toTimeString().slice(0, 5);
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    if (dialog.returnValue !== 'log') return;
+    const amount = s.askAmount ? parseFloat($('ask-amount').value) : s.amounts[0];
+    if (amount > 0) logToday(id, amount, s.askTime ? $('ask-time').value : undefined);
+  };
+  dialog.showModal();
+}
+
+document.querySelectorAll('[data-go]').forEach((btn) => btn.addEventListener('click', () => {
+  navigateTo(btn.dataset.go);
+  $(btn.dataset.focus).scrollIntoView({ block: 'center' });
+  $(btn.dataset.focus).focus();
+}));
 
 // --- People ---
 $('deal-type-btn').addEventListener('click', () => setDealType($('deal-type-btn').dataset.type === 'given' ? 'taken' : 'given'));
@@ -405,6 +508,7 @@ function renderDeals() {
   $('deals-total-amount').textContent = formatINR(Math.abs(total));
   $('deals-total-label').textContent = total < 0 ? 'You owe, net' : 'You are owed, net';
   $('deals-empty-state').classList.toggle('hidden', open.length > 0);
+  renderPending();
 }
 
 function loadTransactions() {
@@ -449,7 +553,9 @@ function markUnpaid(payment, day) {
 
 // Due dates and missing bills depend on today, so refresh them when the app comes back.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && currentUser) renderCards();
+  if (document.hidden || !currentUser) return;
+  renderCards();
+  renderHomeLog();
 });
 
 // --- Offline ---

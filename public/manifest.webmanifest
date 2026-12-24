@@ -3,7 +3,7 @@
   "name": "My Life Helpers",
   "short_name": "Life Helpers",
   "description": "Calendar, daily logging, card bills and money with people",
-  "start_url": "/calendar",
+  "start_url": "/home",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",

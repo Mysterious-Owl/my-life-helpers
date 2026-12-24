@@ -208,6 +208,29 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .payment { --c: var(--ink); }
 .day-marks b { font-size: 0.875rem; line-height: 1; }
 
+/* Home */
+.log-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+.log-btn {
+  display: flex; flex-direction: column; align-items: flex-start; min-height: 116px; padding: 0.875rem;
+  border: 0; border-radius: 18px; background: color-mix(in srgb, var(--c) 20%, var(--bg));
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform 0.1s;
+}
+.log-btn:active { transform: scale(0.96); }
+.log-btn.logged { background: color-mix(in srgb, var(--c) 45%, var(--bg)); }
+.log-emoji { font-size: 1.75rem; line-height: 1.2; }
+.log-name { margin-top: auto; font-weight: 700; overflow-wrap: anywhere; }
+.log-total { font-size: 0.875rem; }
+.home-actions { margin-top: 1rem; }
+#home-pending-note { padding: 0.75rem 0 0; }
+.item-list li > span:first-child { flex: 1; }
+dialog {
+  width: min(400px, calc(100vw - 2rem)); margin: auto; padding: 1.5rem;
+  border: 0; border-radius: 28px; background: var(--bg); color: var(--ink);
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+dialog h2 { margin-bottom: 1rem; font-size: 1.5rem; }
+dialog .quiet-btn { background: var(--panel); min-height: 48px; }
+
 /* Settings */
 .settings-split { align-items: start; }
 .checks { border: 0; margin-bottom: 0.5rem; }
@@ -255,12 +278,12 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 }
 @media (max-width: 700px) {
   .navbar {
-    position: fixed; z-index: 50; inset: auto 0 0; padding: 0.35rem 1rem calc(0.35rem + env(safe-area-inset-bottom));
+    position: fixed; z-index: 50; inset: auto 0 0; padding: 0.35rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom));
     background: var(--bg); border-top: 1px solid var(--line);
   }
   .nav-brand { display: none; }
   .nav-links { width: 100%; justify-content: space-around; }
-  .nav-link { flex-direction: column; justify-content: center; gap: 2px; min-width: 72px; min-height: 52px; font-size: 0.8125rem; border-radius: 16px; }
+  .nav-link { flex-direction: column; justify-content: center; gap: 2px; min-width: 60px; min-height: 52px; padding: 0 0.35rem; font-size: 0.8125rem; border-radius: 16px; }
   #main-content { padding: 1.25rem 1rem calc(6rem + env(safe-area-inset-bottom)); }
   .panel { padding: 1.25rem 1rem; }
   .quick-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -1,6 +1,6 @@
 // Lets the app open without internet. Our own files are network-first, so a
 // deploy shows up on the next load; the cache is only used when offline or slow.
-const CACHE = 'shell-v2';
+const CACHE = 'shell-v3';
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Keep the version in step with the imports in app.js and logs.js.

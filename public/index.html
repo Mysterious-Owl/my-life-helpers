@@ -14,6 +14,7 @@
 </head>
 <body>
   <svg class="hidden">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11L12 4l8.5 7M6 9.500V20h12V9.500M10 20v-5.500h4V20"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/></symbol>
     <symbol id="i-card" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></symbol>
     <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.500-6s6.500 2.400 6.500 6M15.500 4.800a3.500 3.500 0 010 6.400M18 14.600c2.100.800 3.500 2.700 3.500 5.400"/></symbol>
@@ -27,6 +28,7 @@
   <nav id="navbar" class="navbar hidden">
     <div class="nav-brand">My Life Helpers</div>
     <div class="nav-links">
+      <a href="/home" class="nav-link" id="nav-home"><svg class="icon"><use href="#i-home"/></svg>Home</a>
       <a href="/calendar" class="nav-link" id="nav-calendar"><svg class="icon"><use href="#i-calendar"/></svg>Calendar</a>
       <a href="/cards" class="nav-link" id="nav-cards"><svg class="icon"><use href="#i-card"/></svg>Cards</a>
       <a href="/people" class="nav-link" id="nav-people"><svg class="icon"><use href="#i-people"/></svg>People</a>
@@ -54,6 +56,36 @@
           <p id="login-error" class="error-text hidden" role="alert"></p>
           <button type="submit" class="btn primary-btn wide" id="login-btn">Sign In</button>
         </form>
+      </div>
+    </div>
+
+    <!-- Home Screen (/home) -->
+    <div id="home-screen" class="screen hidden">
+      <header class="page-head">
+        <h1 id="home-title">Home</h1>
+        <p id="home-date" class="subtitle"></p>
+      </header>
+      <div class="split money-split">
+        <section class="panel needs-online">
+          <h2>Pending</h2>
+          <p id="home-pending-note" class="empty-state hidden"></p>
+          <ul id="home-pending" class="item-list"></ul>
+        </section>
+        <div class="stack">
+          <section class="panel">
+            <h2>Log now</h2>
+            <p id="home-log-empty" class="empty-state hidden">Nothing to log yet. Add water or your own series first.</p>
+            <div id="home-log" class="log-grid"></div>
+          </section>
+          <section class="panel">
+            <h2>Add</h2>
+            <div class="button-row home-actions">
+              <button type="button" class="btn quiet-btn" data-go="/cards" data-focus="cc-select">Card bill</button>
+              <button type="button" class="btn quiet-btn" data-go="/people" data-focus="person-select">Deal with a person</button>
+              <button type="button" class="btn quiet-btn" data-go="/config" data-focus="config-series-name">Something to log</button>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
 
@@ -217,7 +249,7 @@
             <label class="c-pink"><input type="radio" name="series-color" value="pink" aria-label="Pink"></label>
           </fieldset>
           <fieldset class="checks">
-            <legend>When tapped on the 8-button widget</legend>
+            <legend>When tapped on Home or the 8-button widget</legend>
             <label><input type="checkbox" id="config-series-ask-amount"> Ask how much</label>
             <label><input type="checkbox" id="config-series-ask-time"> Ask what time</label>
           </fieldset>
@@ -233,8 +265,8 @@
       <div class="split settings-split">
         <!-- Android widgets -->
         <section class="panel needs-online">
-          <h2>8-button widget</h2>
-          <p class="subtitle">Choose what each button on your phone's home screen logs.</p>
+          <h2>Log buttons</h2>
+          <p class="subtitle">Shown on Home and on the 8-button phone widget.</p>
           <div id="quick-buttons" class="quick-buttons"></div>
           <div id="add-widgets" class="button-row hidden">
             <button type="button" id="add-quick-widget" class="btn primary-btn">Add 8-button widget</button>
@@ -306,6 +338,25 @@
     </div>
 
   </main>
+
+  <!-- How much, what time: for series set to ask first -->
+  <dialog id="ask-dialog">
+    <form id="ask-form" method="dialog">
+      <h2 id="ask-title"></h2>
+      <div id="ask-amount-group" class="input-group">
+        <label id="ask-amount-label" for="ask-amount">Amount</label>
+        <input type="number" id="ask-amount" step="any" min="0" inputmode="decimal">
+      </div>
+      <div id="ask-time-group" class="input-group">
+        <label for="ask-time">Time</label>
+        <input type="time" id="ask-time">
+      </div>
+      <div class="button-row">
+        <button type="submit" value="log" class="btn primary-btn">Log</button>
+        <button type="submit" value="cancel" formnovalidate class="btn quiet-btn">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="toast" class="toast hidden" role="status"></div>
 
