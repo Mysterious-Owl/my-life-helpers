@@ -24,13 +24,17 @@ const $ = (id) => document.getElementById(id);
 
 // Present only inside the Android app, which needs the login for widgets and reminders.
 const native = window.LifeHelpers;
+// Versions before 2.3 cannot open other apps.
+const canOpenApps = typeof native?.openApp === 'function';
 
 // State
 let currentUser = null;
+let authKnown = false; // true once Firebase has checked the saved login
 let creditCards = {};
 let people = {};
 let reminders = { graceDays: 3, alarmTime: '18:00' };
 let quickButtons = null; // null until chosen; the widget then shows the first eight series
+let myApps = {}; // { name, package } for an Android app, { name, url } for a website
 let bills = {};
 let deals = {};
 let logSeries = [];
@@ -41,7 +45,7 @@ let unsubscribe = [];
 const userRef = (path) => ref(db, `users/${currentUser.uid}/${path}`);
 
 // --- Routing ---
-const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/cards': 'cards', '/people': 'people', '/config': 'config' };
+const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/cards': 'cards', '/people': 'people', '/apps': 'apps', '/config': 'config' };
 
 function navigateTo(path) {
   window.history.pushState({}, "", path);
@@ -57,7 +61,7 @@ function handleRoute() {
     window.history.replaceState({}, "", path);
   }
 
-  $('login-screen').classList.toggle('hidden', signedIn);
+  $('login-screen').classList.toggle('hidden', signedIn || !authKnown);
   $('navbar').classList.toggle('hidden', !signedIn);
   for (const [route, name] of Object.entries(SCREENS)) {
     const active = signedIn && route === path;
@@ -65,6 +69,7 @@ function handleRoute() {
     $(`nav-${name}`).classList.toggle('active', active);
   }
   if (path === '/home') showToday();
+  if (signedIn && path === '/config') loadInstalledApps();
 }
 
 // Intercept Nav clicks
@@ -78,18 +83,40 @@ document.querySelectorAll('.nav-link').forEach(link => {
 window.addEventListener('popstate', handleRoute);
 
 // --- Auth ---
-onAuthStateChanged(auth, (user) => {
+// Firebase checks a saved login over the internet, which takes seconds. So the
+// app opens for the last user straight away (see the end of this file), and goes
+// back to the login screen only if that check fails. The database itself waits
+// for the check before it sends or receives anything.
+const LAST_USER = 'last-user';
+
+function startSession(user) {
+  currentUser = user;
+  localStorage.setItem(LAST_USER, user.uid);
+  showSavedConfig();
+  handleRoute();
+  loadConfig();
+  loadTransactions();
+  startLogs(db, user.uid, markUnpaid);
+}
+
+function endSession() {
   unsubscribe.forEach((stop) => stop());
   unsubscribe = [];
-  currentUser = user;
+  currentUser = null;
+  localStorage.removeItem(LAST_USER);
+  localStorage.removeItem(SAVED_CONFIG);
+  stopLogs();
+}
+
+onAuthStateChanged(auth, (user) => {
+  authKnown = true;
   if (user) {
-    handleRoute();
-    loadConfig();
-    loadTransactions();
-    startLogs(db, user.uid, markUnpaid);
+    if (currentUser && currentUser.uid !== user.uid) endSession();
+    if (currentUser) currentUser = user;
+    else startSession(user);
     native?.signedIn(user.uid, user.refreshToken);
   } else {
-    stopLogs();
+    endSession();
     // Redirect to root/login on logout
     window.history.replaceState({}, "", "/");
     handleRoute();
@@ -129,6 +156,17 @@ function notifyNative() {
 }
 
 // --- Configuration Logic ---
+// The log buttons and app links are kept on the device, so they show at once
+// and offline. Cards and people are not.
+const SAVED_CONFIG = 'saved-config';
+
+function showSavedConfig() {
+  const saved = JSON.parse(localStorage.getItem(SAVED_CONFIG)) || {};
+  quickButtons = saved.quickButtons || null;
+  myApps = saved.apps || {};
+  renderApps();
+}
+
 function loadConfig() {
   unsubscribe.push(onValue(userRef('config'), (snapshot) => {
     const data = snapshot.val() || {};
@@ -136,6 +174,9 @@ function loadConfig() {
     people = data.people || {};
     reminders = { graceDays: 3, alarmTime: '18:00', ...data.reminders };
     quickButtons = data.quickButtons || null;
+    myApps = data.apps || {};
+    localStorage.setItem(SAVED_CONFIG, JSON.stringify({ quickButtons, apps: myApps }));
+    renderApps();
     renderConfig();
     renderHomeLog();
     renderSelects();
@@ -160,6 +201,7 @@ $('config-cc-form').addEventListener('submit', async (e) => {
     billDay: Number($('config-cc-bill').value),
     dueDay: Number($('config-cc-due').value)
   };
+  if (canOpenApps) data.app = $('config-cc-app').value || null;
   const id = editingCardId;
   resetCardForm();
   showToast(`${data.name} saved`);
@@ -214,6 +256,7 @@ function renderConfig() {
         $('config-cc-bank').value = card.bank;
         $('config-cc-bill').value = card.billDay || '';
         $('config-cc-due').value = card.dueDay;
+        if (canOpenApps) selectApp($('config-cc-app'), card.app, card.bank);
         $('config-cc-submit').textContent = 'Save card';
         $('config-cc-bill').focus();
       }],
@@ -233,6 +276,101 @@ function renderConfig() {
   $('config-alarm').value = reminders.alarmTime;
   renderQuickButtons();
 }
+
+// --- My apps ---
+const appIcons = new Map();
+
+// A data URL, or '' if the app is not on this phone
+function appIcon(pkg) {
+  if (!appIcons.get(pkg)) appIcons.set(pkg, native.appIcon(pkg));
+  return appIcons.get(pkg);
+}
+
+function openApp(pkg, name) {
+  if (!native.openApp(pkg)) showToast(`${name} is not on this phone`);
+}
+
+function renderApps() {
+  const all = Object.entries(myApps);
+  const shown = all.filter(([, app]) => app.url || canOpenApps);
+  $('apps-grid').replaceChildren(...shown.map(([, app]) => {
+    const tile = document.createElement(app.url ? 'a' : 'button');
+    tile.className = 'app-btn';
+    const icon = app.url ? '' : appIcon(app.package);
+    const image = document.createElement(icon ? 'img' : 'span');
+    image.className = 'app-icon';
+    if (icon) Object.assign(image, { src: icon, alt: '' });
+    else {
+      image.textContent = [...app.name][0].toUpperCase();
+      image.setAttribute('aria-hidden', 'true');
+    }
+    const name = document.createElement('span');
+    name.className = 'app-name';
+    name.textContent = app.name;
+    tile.append(image, name);
+    if (app.url) {
+      Object.assign(tile, { href: app.url, target: '_blank', rel: 'noopener' });
+    } else {
+      tile.type = 'button';
+      tile.classList.toggle('missing', !icon);
+      tile.addEventListener('click', () => openApp(app.package, app.name));
+    }
+    return tile;
+  }));
+  $('apps-empty').classList.toggle('hidden', all.length > 0);
+  const hidden = all.length - shown.length;
+  $('apps-hidden-note').classList.toggle('hidden', hidden === 0);
+  $('apps-hidden-note').textContent = `${hidden} more ${hidden === 1 ? 'opens' : 'open'} only from the My Life Helpers Android app${native ? ', version 2.3 or later' : ''}.`;
+
+  $('config-app-list').replaceChildren(...all.map(([id, app]) => configRow(
+    `<strong>${escapeHtml(app.name)}</strong><br><span class="item-subtext">${escapeHtml(app.url || 'Android app')}</span>`,
+    [['Remove', 'text-btn danger', () => {
+      remove(userRef(`config/apps/${id}`));
+      showToast(`${app.name} removed`, () => set(userRef(`config/apps/${id}`), app));
+    }]]
+  )));
+}
+
+let installedApps = null;
+
+// Reading every app's name takes a moment, so only when Settings opens.
+function loadInstalledApps() {
+  if (!canOpenApps || installedApps) return;
+  installedApps = JSON.parse(native.installedApps());
+  const options = () => installedApps.map((app) => new Option(app.name, app.package));
+  $('config-app').replaceChildren(new Option('Select app', ''), ...options());
+  $('config-cc-app').replaceChildren(new Option('None', ''), ...options());
+}
+
+function selectApp(select, pkg, name) {
+  select.value = pkg || '';
+  // Keep a choice made on another phone.
+  if (select.selectedIndex < 0) select.append(new Option(`${name} app (not on this phone)`, pkg, false, true));
+}
+
+$('config-app-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!currentUser) return;
+  const { value, text } = $('config-app').selectedOptions[0];
+  $('config-app-form').reset();
+  if (Object.values(myApps).some((app) => app.package === value)) return showToast(`${text} is already in My apps`);
+  showToast(`${text} added to My apps`);
+  await push(userRef('config/apps'), { name: text, package: value });
+});
+
+$('config-link-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!currentUser) return;
+  const name = $('config-link-name').value.trim();
+  const url = $('config-link-url').value;
+  if (!name) return;
+  $('config-link-form').reset();
+  showToast(`${name} added to My apps`);
+  await push(userRef('config/apps'), { name, url });
+});
+
+$('config-app-form').classList.toggle('hidden', !canOpenApps);
+$('config-cc-app-group').classList.toggle('hidden', !canOpenApps);
 
 // --- Quick buttons widget (Android) ---
 function renderQuickButtons() {
@@ -339,10 +477,12 @@ function billRow({ id, bill, card, dueDate }) {
     <div class="item-main">
       <div class="item-name">${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(card.bank)}</span></div>
       <div class="item-subtext ${daysLeft <= 7 ? 'urgent-text' : ''}">${status}</div>
+      ${canOpenApps && card.app ? '<button type="button" class="text-btn open-app">Open bank app</button>' : ''}
     </div>
     <span class="item-amount">${formatINR(bill.amount)}</span>
   `;
   li.querySelector('.paid-btn').addEventListener('click', () => markPaid('creditCards', id, bill, `${cardLabel(card)} bill paid`));
+  li.querySelector('.open-app')?.addEventListener('click', () => openApp(card.app, `The ${card.bank} app`));
   return li;
 }
 
@@ -556,6 +696,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden || !currentUser) return;
   renderCards();
   renderHomeLog();
+  // An app may have been installed or removed meanwhile.
+  renderApps();
+  installedApps = null;
 });
 
 // --- Offline ---
@@ -573,6 +716,10 @@ updateOnlineState();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Offline mode unavailable', error));
 }
+
+// Last, because it needs everything above.
+const lastUser = localStorage.getItem(LAST_USER);
+if (lastUser) startSession({ uid: lastUser });
 
 // --- Utilities ---
 function shortDate(key) {

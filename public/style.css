@@ -221,6 +221,24 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .log-name { margin-top: auto; font-weight: 700; overflow-wrap: anywhere; }
 .log-total { font-size: 0.875rem; }
 .home-actions { margin-top: 1rem; }
+
+/* My apps */
+.apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.75rem; }
+.app-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 0.625rem; padding: 1rem 0.5rem;
+  border: 0; border-radius: 18px; background: var(--panel); color: var(--ink);
+  font: inherit; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer;
+  transition: transform 0.1s;
+}
+.app-btn:active { transform: scale(0.96); }
+.app-btn.missing { opacity: 0.5; }
+.app-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 16px; font-size: 1.5rem; font-weight: 700; }
+span.app-icon { background: var(--primary); color: var(--on-primary); }
+.app-name { max-width: 100%; overflow-wrap: anywhere; }
+.edit-apps { margin-top: 1.25rem; background: var(--panel); }
+#apps-hidden-note { margin: 1rem 0 0; }
+.open-app { padding: 0; }
+form + form { margin-top: 1.5rem; }
 #home-pending-note { padding: 0.75rem 0 0; }
 .item-list li > span:first-child { flex: 1; }
 dialog {
@@ -283,7 +301,7 @@ dialog .quiet-btn { background: var(--panel); min-height: 48px; }
   }
   .nav-brand { display: none; }
   .nav-links { width: 100%; justify-content: space-around; }
-  .nav-link { flex-direction: column; justify-content: center; gap: 2px; min-width: 60px; min-height: 52px; padding: 0 0.35rem; font-size: 0.8125rem; border-radius: 16px; }
+  .nav-link { flex-direction: column; justify-content: center; gap: 2px; flex: 1; min-height: 52px; padding: 0; font-size: 0.75rem; border-radius: 16px; }
   #main-content { padding: 1.25rem 1rem calc(6rem + env(safe-area-inset-bottom)); }
   .panel { padding: 1.25rem 1rem; }
   .quick-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -10,6 +10,11 @@
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/style.css">
+  <!-- Fetched together instead of one after another, so the app starts sooner -->
+  <link rel="modulepreload" href="/app.js">
+  <link rel="modulepreload" href="/logs.js">
+  <link rel="modulepreload" href="/log-store.js">
+  <link rel="modulepreload" href="/bills.js">
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin>
 </head>
 <body>
@@ -19,6 +24,7 @@
     <symbol id="i-card" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></symbol>
     <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.500-6s6.500 2.400 6.500 6M15.500 4.800a3.500 3.500 0 010 6.400M18 14.600c2.100.800 3.500 2.700 3.500 5.400"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.8"/><circle cx="9" cy="17" r="2.8"/></symbol>
+    <symbol id="i-apps" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
@@ -32,14 +38,15 @@
       <a href="/calendar" class="nav-link" id="nav-calendar"><svg class="icon"><use href="#i-calendar"/></svg>Calendar</a>
       <a href="/cards" class="nav-link" id="nav-cards"><svg class="icon"><use href="#i-card"/></svg>Cards</a>
       <a href="/people" class="nav-link" id="nav-people"><svg class="icon"><use href="#i-people"/></svg>People</a>
+      <a href="/apps" class="nav-link" id="nav-apps"><svg class="icon"><use href="#i-apps"/></svg>Apps</a>
       <a href="/config" class="nav-link" id="nav-config"><svg class="icon"><use href="#i-sliders"/></svg>Settings</a>
     </div>
   </nav>
 
   <main id="main-content">
 
-    <!-- Login Screen -->
-    <div id="login-screen" class="screen">
+    <!-- Login Screen: hidden until Firebase confirms that nobody is logged in -->
+    <div id="login-screen" class="screen hidden">
       <div class="login-art" aria-hidden="true"></div>
       <div class="login-card">
         <h1>My Life Helpers</h1>
@@ -87,6 +94,17 @@
           </section>
         </div>
       </div>
+    </div>
+
+    <!-- Apps Screen (/apps) -->
+    <div id="apps-screen" class="screen hidden">
+      <header class="page-head">
+        <h1>My apps</h1>
+      </header>
+      <div id="apps-grid" class="apps-grid"></div>
+      <p id="apps-empty" class="empty-state hidden">No apps here yet.</p>
+      <p id="apps-hidden-note" class="hint hidden"></p>
+      <button type="button" class="btn quiet-btn edit-apps" data-go="/config" data-focus="config-link-name">Add or remove apps</button>
     </div>
 
     <!-- Calendar Screen (/calendar) -->
@@ -293,6 +311,32 @@
           <p class="hint">The Android app also notifies you each morning if a bill is past its due date, or not added 3 days after its bill date.</p>
         </section>
 
+        <!-- My apps -->
+        <section class="panel needs-online">
+          <h2>My apps</h2>
+          <form id="config-app-form" class="hidden">
+            <div class="input-group">
+              <label for="config-app">App on this phone</label>
+              <select id="config-app" required></select>
+            </div>
+            <button type="submit" class="btn primary-btn">Add app</button>
+          </form>
+          <form id="config-link-form">
+            <div class="field-row">
+              <div class="input-group">
+                <label for="config-link-name">Website name</label>
+                <input type="text" id="config-link-name" required placeholder="e.g. Notes">
+              </div>
+              <div class="input-group">
+                <label for="config-link-url">Address</label>
+                <input type="url" id="config-link-url" required pattern="https?://.+" placeholder="https://">
+              </div>
+            </div>
+            <button type="submit" class="btn primary-btn">Add website</button>
+          </form>
+          <ul id="config-app-list" class="simple-list"></ul>
+        </section>
+
         <!-- Manage Credit Cards -->
         <section class="panel needs-online">
           <h2>Credit cards</h2>
@@ -314,6 +358,10 @@
                 <label for="config-cc-due">Due day</label>
                 <input type="number" id="config-cc-due" min="1" max="31" required placeholder="25">
               </div>
+            </div>
+            <div id="config-cc-app-group" class="input-group hidden">
+              <label for="config-cc-app">Bank app to open from its bills</label>
+              <select id="config-cc-app"></select>
             </div>
             <button type="submit" id="config-cc-submit" class="btn primary-btn">Add card</button>
           </form>

@@ -21,6 +21,8 @@ Create series (water, medicine, gym...) in Config, log them with one tap on `/ca
 
 **Android app:** `android/` (Android 12+) shows the website's own screens and adds what a website cannot do: a single series widget, an 8-button widget, bill notifications and the bill alarm. Website changes reach it without a new install. Build it with `cd android && ./gradlew assembleRelease` (needs the Android SDK and JDK 17+); the APK is in `app/build/outputs/apk/release/`. It is signed with the debug key of the computer that builds it, so build updates on the same computer.
 
+**My apps:** the Apps tab opens your other apps and websites, chosen in Settings. Android apps open only from the Android app (2.3 or later); the website shows just the website links. A card can also have a bank app, which its unpaid bills then open.
+
 **Card bills:** each card has a bill day and a due day. A bill can be paid until the due date plus the grace days in Settings (3 by default). The rules are in `public/bills.js` and mirrored in `android/.../Bills.kt`; change both together.
 
 Logs live under `users/{uid}/logs` and are covered by the existing database rules.

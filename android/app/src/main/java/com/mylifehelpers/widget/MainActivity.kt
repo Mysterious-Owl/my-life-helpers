@@ -7,9 +7,12 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -18,7 +21,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 
 /**
@@ -31,6 +36,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val EXTRA_PATH = "path"
+        private const val ICON_PX = 168 // 56 dp on a sharp screen
         fun intent(context: Context, path: String): Intent =
             Intent(context, MainActivity::class.java).putExtra(EXTRA_PATH, path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
@@ -126,6 +132,36 @@ class MainActivity : Activity() {
                 Widgets.renderAll(this@MainActivity)
                 Reminders.update(this@MainActivity)
             }
+        }
+
+        /** Apps with a launcher icon, by name: [{name, package}] */
+        @JavascriptInterface
+        fun installedApps(): String {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val apps = packageManager.queryIntentActivities(launcher, 0)
+                .filter { it.activityInfo.packageName != packageName }
+                .distinctBy { it.activityInfo.packageName }
+                .map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+                .sortedBy { it.first.lowercase() }
+            return JSONArray(apps.map { (name, pkg) -> JSONObject().put("name", name).put("package", pkg) }).toString()
+        }
+
+        /** The app's icon as a data URL, or "" if it is not installed. */
+        @JavascriptInterface
+        fun appIcon(pkg: String): String {
+            val icon = runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull() ?: return ""
+            val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+            icon.setBounds(0, 0, ICON_PX, ICON_PX)
+            icon.draw(Canvas(bitmap))
+            val png = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return "data:image/png;base64," + Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
+        }
+
+        /** Same as tapping the app's icon. False if it is not installed. */
+        @JavascriptInterface
+        fun openApp(pkg: String): Boolean {
+            val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            return runCatching { startActivity(launch) }.isSuccess
         }
 
         @JavascriptInterface
