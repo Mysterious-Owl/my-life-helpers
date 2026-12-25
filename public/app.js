@@ -681,24 +681,18 @@ function renderPending() {
   const open = Object.values(deals).filter((deal) => !deal.isPaid);
   const rows = soon.map(billRow);
   if (open.length) {
-    const net = open.reduce((sum, deal) => sum + (deal.type === 'given' ? deal.amount : -deal.amount), 0);
-    rows.push(configRow(
-      `<strong>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</strong> <span class="item-subtext">${net < 0 ? 'you owe' : 'owed'} ${formatINR(Math.abs(net))} net</span>`,
-      [['Open', 'text-btn', () => navigateTo('/people')]]
-    ));
-  }
-  const later = due.length - soon.length;
-  if (later) {
-    rows.splice(soon.length, 0, configRow(
-      `${later} ${soon.length ? 'more ' : ''}${later === 1 ? 'bill' : 'bills'} due later`,
-      [['See all', 'text-btn', () => navigateTo('/cards')]]
-    ));
+    const net = netOf(open);
+    rows.push(linkRow(`<b>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</b> <span class="item-subtext">${net < 0 ? 'you owe' : 'owed'} ${shortINR(Math.abs(net))} net</span>`, '/people'));
   }
   drawBills($('home-pending'), rows);
 
-  const note = !billsLoaded ? 'Loading…' : rows.length ? '' : 'Nothing pending.';
-  $('home-pending-note').textContent = note;
-  $('home-pending-note').classList.toggle('hidden', !note);
+  const total = addMoney(...due.map(({ bill }) => bill?.amount || 0));
+  const noAmount = due.filter(({ bill }) => !bill).length;
+  $('home-title').textContent = !billsLoaded ? 'Home'
+    : total ? `${shortINR(total)} to pay`
+      : due.length ? `${due.length} ${due.length === 1 ? 'bill' : 'bills'} to pay` : 'All clear';
+  $('home-more').textContent = !noAmount ? '' : total ? `plus ${noAmount} without amount` : 'no amount yet';
+}
 
 // One line that opens another page
 function linkRow(html, path) {
@@ -791,31 +785,12 @@ $('add-deal-form').addEventListener('submit', async (e) => {
 });
 
 function renderDeals() {
-  const open = Object.entries(deals).filter(([, deal]) => !deal.isPaid);
-  let total = 0;
-  $('deals-list').replaceChildren(...open.map(([id, deal]) => {
-    const person = people[deal.personId] || { name: 'Unknown Person' };
-    const given = deal.type === 'given';
-    total += given ? deal.amount : -deal.amount;
-    const li = document.createElement('li');
-    li.innerHTML = `
-      ${paidButton(`Settle deal with ${person.name}`)}
-      <button type="button" class="deal-btn" title="Edit">
-        <span class="item-main">
-          <span class="item-name">${escapeHtml(person.name)}</span>
-          <span class="item-subtext">${escapeHtml(deal.remarks || 'No remarks')}</span>
-        </span>
-        <span class="item-amount ${given ? 'given-amount' : 'taken-amount'}">${given ? '+' : '-'}${formatINR(deal.amount)}</span>
-      </button>
-    `;
-    li.querySelector('.deal-btn').addEventListener('click', () => editTransaction('personalDeals', id, `Deal with ${person.name}`));
-    li.querySelector('.paid-btn').addEventListener('click', () =>
-      markPaid('personalDeals', id, deal, given ? `${person.name} paid you back` : `Paid back ${person.name}`));
-    return li;
-  }));
-  $('deals-total-amount').textContent = formatINR(Math.abs(total));
+  const groups = groupDeals(deals);
+  $('deals-list').replaceChildren(...groups.map(personRow));
+  const total = netOf(groups.flatMap(({ open }) => open.map(([, deal]) => deal)));
+  $('deals-total-amount').textContent = shortINR(Math.abs(total));
   $('deals-total-label').textContent = total < 0 ? 'you owe, net' : 'owed to you, net';
-  $('deals-empty-state').classList.toggle('hidden', open.length > 0);
+  $('deals-empty-state').classList.toggle('hidden', groups.length > 0);
   renderPending();
 }
 
@@ -831,6 +806,12 @@ function loadTransactions() {
     onValue(userRef('transactions/personalDeals'), (snapshot) => {
       deals = snapshot.val() || {};
       renderDeals();
+const personName = (id) => (people[id] || { name: 'Unknown Person' }).name;
+const signedINR = (amount) => `${amount < 0 ? '−' : '+'}${shortINR(Math.abs(amount))}`;
+const amountClass = (amount) => (amount < 0 ? 'taken-amount' : amount > 0 ? 'given-amount' : '');
+const paidBackTitle = (name, deal) => (deal.type === 'given' ? `${name} paid you back` : `Paid back ${name}`);
+const openPeople = new Set(); // whose deals are shown
+
     })
   );
 }
@@ -842,13 +823,7 @@ function paidButton(label) {
 
 async function markPaid(kind, id, txn, title, isNew = false) {
   const now = new Date();
-  const entryPath = `logs/entries/${dayKey(now)}/paid-${id}`;
-  await update(userRef(''), {
-    ...(isNew
-      ? { [`transactions/${kind}/${id}`]: { ...txn, isPaid: true, datePaid: now.toISOString() } }
-      : { [`transactions/${kind}/${id}/isPaid`]: true, [`transactions/${kind}/${id}/datePaid`]: now.toISOString() }),
-    [entryPath]: { payment: `${kind}/${id}`, title, amount: txn.amount, at: now.toISOString() }
-  });
+  await update(userRef(''), paidChanges(kind, id, txn, title, now, isNew));
   showToast(`${title}. Added to calendar`, () => markUnpaid(`${kind}/${id}`, dayKey(now)));
 }
 
@@ -859,13 +834,126 @@ function markExpectedPaid({ cardId, billDate, dueDate }, title, amount) {
   return markPaid('creditCards', id, { cardId, amount, billDate, dueDate, dateAdded: now }, title, true);
 }
 
-function markUnpaid(payment, day) {
+const markUnpaid = (payment, day) => update(userRef(''), unpaidChanges(payment, day));
+
+function unpaidChanges(payment, day) {
+// One line for a person with the net amount, which opens to the single deals.
+function personRow(group) {
+  const { personId, open, net } = group;
+  const name = personName(personId);
+  const single = open.length === 1;
+  const li = document.createElement('li');
+  li.innerHTML = `
+    <details class="person">
+      <summary>
+        <span class="item-main">
+          <span class="person-name">${escapeHtml(name)}</span>
+          <span class="item-subtext">${single ? escapeHtml(open[0][1].remarks || 'No remarks') : `${open.length} deals`}</span>
+        </span>
+        <span class="item-amount ${amountClass(net)}">${net ? signedINR(net) : shortINR(0)}</span>
+        <svg class="icon"><use href="#i-down"/></svg>
+      </summary>
+      <ul class="person-deals"></ul>
+      <div class="button-row">
+        <button type="button" class="btn primary-btn settle">${single ? 'Settle' : 'Settle all'}</button>
+        ${net ? '<button type="button" class="btn quiet-btn part">Paid back some</button>' : ''}
+      </div>
+    </details>
+  `;
+  const details = li.querySelector('details');
+  details.open = openPeople.has(personId);
+  details.addEventListener('toggle', () => (details.open ? openPeople.add(personId) : openPeople.delete(personId)));
+  li.querySelector('.person-deals').append(...open.map(([id, deal]) => dealRow(id, deal, name, open.some(([, other]) => other.type !== deal.type))));
+  li.querySelector('.settle').addEventListener('click', () => settleDeals(group, Math.abs(net)));
+  li.querySelector('.part')?.addEventListener('click', () => askPayment(group));
+  return li;
+}
+
+// Tapping a deal opens it to edit, settle or delete. A sign only where a person has both kinds.
+function dealRow(id, deal, name, mixed) {
+  const amount = deal.type === 'given' ? deal.amount : -deal.amount;
+  const original = originalAmount(deals, id);
+  const left = original !== deal.amount ? `<span class="item-subtext">left of ${shortINR(original)}</span>` : '';
+  const li = document.createElement('li');
+  li.innerHTML = `
+    <button type="button" class="deal-btn" title="Edit or settle">
+      <span class="item-main">${escapeHtml(deal.remarks || 'No remarks')}${left}</span>
+      <span class="deal-date">${dealDate(deal)}</span>
+      <span class="deal-amount ${mixed ? amountClass(amount) : ''}">${mixed ? signedINR(amount) : shortINR(deal.amount)}</span>
+    </button>
+  `;
+  li.querySelector('.deal-btn').addEventListener('click', () => editTransaction('personalDeals', id, `Deal with ${name}`));
+  return li;
+}
+
+function dealDate({ dateAdded }) {
+  const date = new Date(dateAdded);
+  if (isNaN(date)) return '';
+  const year = date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...year });
+}
+
+// Settles a person's deals as far as the amount goes, in one step with one Undo.
+async function settleDeals({ personId, open, net }, amount) {
+  const { settled, part } = amount === Math.abs(net)
+    ? { settled: open.map(([id]) => id), part: null }
+    : splitPayment(open, amount) || {};
+  if (!settled) return showToast('That is more than what is left.');
+  const name = personName(personId);
+  const now = new Date();
+  const changes = {};
+  const paid = [...settled];
+  for (const id of settled) Object.assign(changes, paidChanges('personalDeals', id, deals[id], paidBackTitle(name, deals[id]), now));
+  if (part) {
+    const { type, remarks = '', dateAdded } = deals[part.id];
+    const id = push(userRef('transactions/personalDeals')).key;
+    const title = type === 'given' ? `${name} paid back some` : `Paid ${name} back some`;
+    paid.push(id);
+    Object.assign(changes,
+      paidChanges('personalDeals', id, { personId, type, amount: part.paid, remarks, dateAdded, partOf: part.id }, title, now, true),
+      { [`transactions/personalDeals/${part.id}/amount`]: part.left });
+  }
+  await update(userRef(''), changes);
+  const message = amount === Math.abs(net) ? `All settled with ${name}`
+    : net > 0 ? `${name} paid back ${shortINR(amount)}` : `Paid ${name} back ${shortINR(amount)}`;
+  showToast(`${message}. Added to calendar`, () =>
+    update(userRef(''), Object.assign({}, ...paid.map((id) => unpaidChanges(`personalDeals/${id}`, dayKey(now))))));
+}
+
+function askPayment({ personId, net }) {
+  const name = personName(personId);
+  const dialog = $('payment-dialog');
+  $('payment-form').reset();
+  $('payment-title').textContent = net > 0 ? `${name} paid back some` : `You paid ${name} back some`;
+  $('payment-amount').max = Math.abs(net);
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    if (dialog.returnValue !== 'save') return;
+    // The deals as they are now: they may have changed while the form was open.
+    const group = groupDeals(deals).find((g) => g.personId === personId);
+    if (group) settleDeals(group, paise($('payment-amount').value) / 100);
+  };
+  $('payment-hint').textContent = `${shortINR(Math.abs(net))} is left. The oldest deal is paid first.`;
+  dialog.showModal();
+}
+
   const [kind, id] = payment.split('/');
   // Without an amount there was no bill before it was paid, so remove it again.
-  const undone = kind === 'creditCards' && bills[id]?.amount === 0
-    ? { [`transactions/${payment}`]: null }
-    : { [`transactions/${payment}/isPaid`]: false, [`transactions/${payment}/datePaid`]: null };
-  return update(userRef(''), { ...undone, [`logs/entries/${day}/paid-${id}`]: null });
+  if (kind === 'creditCards' && bills[id]?.amount === 0) undone = { [`transactions/${payment}`]: null };
+  // A part payment goes back into the deal it came from.
+  if (part) {
+    undone = {
+      [`transactions/${payment}`]: null,
+      [`transactions/${kind}/${part}/amount`]: addMoney(deals[part].amount, deals[id].amount)
+    };
+  }
+  return { ...undone, [`logs/entries/${day}/paid-${id}`]: null };
+}
+
+// The open deal that a part payment belongs to, if it is still open.
+function openPartOf(id) {
+  const parent = deals[id]?.partOf;
+  return parent && deals[parent] && !deals[parent].isPaid ? parent : null;
 }
 
 // --- Edit or delete a bill or deal ---
@@ -896,6 +984,16 @@ function editTransaction(kind, id, title, paidDay) {
       showToast(`${title} is not paid`);
     } else if (dialog.returnValue === 'delete') {
       const entry = paidDay && {
+function paidChanges(kind, id, txn, title, now, isNew = false) {
+  const txnPath = `transactions/${kind}/${id}`;
+  return {
+    ...(isNew
+      ? { [txnPath]: { ...txn, isPaid: true, datePaid: now.toISOString() } }
+      : { [`${txnPath}/isPaid`]: true, [`${txnPath}/datePaid`]: now.toISOString() }),
+    [`logs/entries/${dayKey(now)}/paid-${id}`]: { payment: `${kind}/${id}`, title, amount: txn.amount, at: now.toISOString() }
+  };
+}
+
         payment: `${kind}/${id}`, title, amount: txn.amount, at: txn.datePaid || new Date(`${paidDay}T12:00:00`).toISOString()
       };
       update(userRef(''), { [txnPath]: null, ...(entry && { [entryPath]: null }) });
@@ -905,6 +1003,8 @@ function editTransaction(kind, id, title, paidDay) {
       const changes = { [`${txnPath}/amount`]: amount };
       if (paidDay) changes[`${entryPath}/amount`] = amount;
       if (askDue && $('edit-due').value !== due) changes[`${txnPath}/dueDate`] = $('edit-due').value;
+  const part = kind === 'personalDeals' && openPartOf(id);
+  let undone = { [`transactions/${payment}/isPaid`]: false, [`transactions/${payment}/datePaid`]: null };
       update(userRef(''), changes);
       showToast(`${title} saved`);
     }
@@ -930,7 +1030,15 @@ document.addEventListener('visibilitychange', () => {
 
 // --- Offline ---
 // Finance data is not stored on the device, so lock it rather than show an
+  $('edit-paid').classList.toggle('hidden', isBill || Boolean(paidDay)); // bills have a tick in their row
 // empty list or accept a bill that would be lost. Calendar logging still works.
+  // A part payment is taken back with "Mark as not paid", so nothing owed gets lost.
+  const parent = isBill ? null : openPartOf(id);
+  $('edit-delete').classList.toggle('hidden', Boolean(parent));
+  const hasParts = !isBill && !paidDay && originalAmount(deals, id) !== txn.amount;
+  $('edit-amount-label').textContent = hasParts ? 'Amount left (₹)' : 'Amount (₹)';
+  if (parent) $('edit-amount').max = addMoney(txn.amount, deals[parent].amount, -0.01);
+  else $('edit-amount').removeAttribute('max');
 function updateOnlineState() {
   const offline = !navigator.onLine;
   document.querySelectorAll('.offline-note').forEach(el => el.classList.toggle('hidden', !offline));
@@ -938,6 +1046,8 @@ function updateOnlineState() {
 }
 window.addEventListener('online', updateOnlineState);
 window.addEventListener('offline', updateOnlineState);
+    } else if (dialog.returnValue === 'paid') {
+      markPaid(kind, id, txn, paidBackTitle(personName(txn.personId), txn));
 updateOnlineState();
 
 if ('serviceWorker' in navigator) {
@@ -973,3 +1083,8 @@ function escapeHtml(unsafe) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
+// Without ".00", for titles and other tight places
+function shortINR(amount) {
+  return formatINR(amount).replace(/\.00$/, '');
+}
+
