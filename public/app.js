@@ -1,8 +1,9 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getDatabase, ref, push, onValue, remove, update, set } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
-import { startLogs, stopLogs, showToast, onSeriesChange, editSeries, colorOf, todayTotal, describeAmount, logToday, showToday } from "/logs.js";
-import { dayKey, addDays, daysBetween, billDates, newBillDates, expectedBill } from "/bills.js";
+import { startLogs, stopLogs, showToast, onSeriesChange, editSeries, colorOf, todayTotal, describeAmount, formatNumber, logToday, showToday, showWeek, hideWeek } from "/logs.js";
+import { dayKey, addDays, daysBetween, billDates, newBillDates, expectedBill, dueStrip, URGENT_DAYS } from "/bills.js";
+import { paise, addMoney, netOf, groupDeals, originalAmount, splitPayment } from "/deals.js";
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -46,7 +47,7 @@ let unsubscribe = [];
 const userRef = (path) => ref(db, `users/${currentUser.uid}/${path}`);
 
 // --- Routing ---
-const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/cards': 'cards', '/people': 'people', '/apps': 'apps', '/config': 'config' };
+const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/week': 'week', '/cards': 'cards', '/people': 'people', '/apps': 'apps', '/config': 'config' };
 
 const SETTINGS = ['series', 'buttons', 'cards', 'reminders', 'people', 'apps'];
 
@@ -73,9 +74,12 @@ function handleRoute() {
   for (const [route, name] of Object.entries(SCREENS)) {
     const active = signedIn && (route === path || (section !== null && route === '/config'));
     $(`${name}-screen`).classList.toggle('hidden', !active);
-    $(`nav-${name}`).classList.toggle('active', active);
-    if (active) $(`nav-${name}`).setAttribute('aria-current', 'page');
-    else $(`nav-${name}`).removeAttribute('aria-current');
+    const nav = $(`nav-${name}`);
+    if (!nav) continue; // the week, which belongs to Calendar
+    const current = active || (signedIn && name === 'calendar' && path === '/week');
+    nav.classList.toggle('active', current);
+    if (current) nav.setAttribute('aria-current', 'page');
+    else nav.removeAttribute('aria-current');
   }
   // Phones show the menu or one section, wide screens the menu beside a section.
   $('config-screen').classList.toggle('in-section', section !== null);
@@ -85,6 +89,8 @@ function handleRoute() {
     row.classList.toggle('active', row.getAttribute('href') === `/config/${shown}`));
 
   if (path === '/home') showToday();
+  if (signedIn && path === '/week') showWeek();
+  else hideWeek();
   if (signedIn && (section === 'cards' || section === 'apps')) loadInstalledApps();
 }
 
@@ -632,6 +638,30 @@ function renderCards() {
   const noAmount = due.filter(({ bill }) => !bill).length;
   drawBills($('cc-list'), due.map(billRow));
   $('cc-total-amount').textContent = formatINR(due.reduce((sum, { bill }) => sum + (bill?.amount || 0), 0));
+function shortBill({ bill, card, cardId, dueDate }, urgent) {
+  const label = escapeHtml(cardLabel(card));
+  // The bank only where the name alone could mean two cards
+  const twin = Object.values(creditCards).filter(({ name }) => name === card.name).length > 1;
+  const text = `
+    <span class="item-main">
+      <span class="item-name">${escapeHtml(twin ? cardLabel(card) : card.name)}</span>
+      <span class="item-subtext ${urgent ? 'urgent-text' : ''}">${dueDay(dueDate)}</span>
+    </span>`;
+  return paidButton(`Mark ${cardLabel(card)} bill paid`) + (bill
+    ? `<button type="button" class="deal-btn bill-edit" title="Edit">${text}<span class="item-amount">${shortINR(bill.amount)}</span></button>`
+    : `${text}
+      <input type="number" class="amount-input" data-card="${escapeHtml(cardId)}" min="0" step="0.01" inputmode="decimal" enterkeyhint="done" placeholder="₹ Amount" aria-label="${label} bill amount">
+      <button type="button" class="no-bill" title="No bill" aria-label="No ${label} bill this time"><svg class="icon"><use href="#i-none"/></svg></button>`);
+}
+
+// "Due tomorrow", or "Sat 2 Jan"
+function dueDay(dueDate) {
+  const days = daysBetween(dayKey(new Date()), dueDate);
+  if (days < 1) return dueStatus(dueDate);
+  return days === 1 ? 'Due tomorrow'
+    : new Date(`${dueDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+}
+
   $('cc-total-label').textContent = `to pay${noAmount ? `, plus ${noAmount} without amount` : ''}`;
   $('cc-empty-state').classList.toggle('hidden', due.length > 0);
 
@@ -670,9 +700,25 @@ function renderPending() {
   $('home-pending-note').textContent = note;
   $('home-pending-note').classList.toggle('hidden', !note);
 
-  const todo = soon.length;
-  $('home-title').textContent = !billsLoaded ? 'Home' : todo ? `${todo} pending` : 'All clear';
-  $('home-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long' });
+// One line that opens another page
+function linkRow(html, path) {
+  const li = editRow(`<span>${html}</span><svg class="icon"><use href="#i-right"/></svg>`, () => navigateTo(path));
+  li.firstElementChild.classList.add('link-row');
+  return li;
+}
+
+// The next 14 days, with the days something is due in colour. The rows below name the bills.
+function renderStrip(days, soon) {
+  const strip = $('home-strip');
+  strip.classList.toggle('hidden', soon.length === 0);
+  strip.setAttribute('aria-label', `Due in the next ${days.length} days: ${soon.map(({ card, dueDate }) => `${card.name} on ${shortDate(dueDate)}`).join(', ')}`);
+  strip.replaceChildren(...days.map(({ key, urgent, bills }) => {
+    const cell = document.createElement('b');
+    cell.textContent = Number(key.slice(8));
+    cell.classList.toggle('due', bills.length > 0);
+    cell.classList.toggle('urgent', bills.length > 0 && urgent);
+    return cell;
+  }));
 }
 
 function renderHomeLog() {

@@ -1,6 +1,7 @@
 import { ref, push, set, onValue, query, orderByKey, startAt, endAt } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { readCache, writeCache, clearCache, enqueue, dequeue, queuedWrites } from "/log-store.js";
-import { dayKey } from "/bills.js";
+import { dayKey, addDays } from "/bills.js";
+import { weekStart, weekDays, weekLabel, isMet, weekFacts, tapsFor } from "/week.js";
 
 // Data layout (under users/{uid}/logs):
 //   series/{slug}              { name, emoji, unit, amounts: [250, 500], goal, color, askAmount, askTime, archived }
@@ -27,6 +28,9 @@ let toastTimer = null;
 let editPayment = null;   // from app.js, edits the bill or deal behind a payment entry
 let seriesListener = null;
 let editingSeries = null; // id of the series open in the form, null for a new one
+let weeksBack = null;     // week on the weekly view: 0 is this week, null when it is closed
+let weekMonths = {};      // "YYYY-MM" -> entries by day, null until known
+let stopWeek = [];
 let quickLogSignature = null;
 let quickLogCards = {}; // series id -> the elements that change with each entry
 
@@ -186,22 +190,49 @@ function runPendingAdd() {
 }
 
 // --- Subscriptions ---
-function watchMonth() {
-  if (stopEntries) stopEntries();
-  const month = viewMonth;
+function onMonth(month, take) {
   const user = uid;
-  server.entries = readCache(user, month);
   const monthQuery = query(
     pathRef(user, 'entries'),
     orderByKey(), startAt(`${month}-01`), endAt(`${month}-31`)
   );
-  stopEntries = onValue(monthQuery, (snapshot) => {
-    server.entries = snapshot.val() || {};
-    writeCache(user, month, server.entries);
+  return onValue(monthQuery, (snapshot) => {
+    const entries = snapshot.val() || {};
+    writeCache(user, month, entries);
+    take(entries);
     refresh();
   }, (error) => showToast(`Could not load logs: ${error.message}`));
+}
+
+function watchMonth() {
+  if (stopEntries) stopEntries();
+  server.entries = readCache(uid, viewMonth);
+  stopEntries = onMonth(viewMonth, (entries) => { server.entries = entries; });
   refresh();
 }
+
+// The months that the shown week and the one before it touch.
+function watchWeek() {
+  stopWeek.forEach((stop) => stop());
+  stopWeek = [];
+  weekMonths = {};
+  if (weeksBack === null || !uid) return;
+  const start = shownWeek();
+  const months = [...new Set([addDays(start, -7), start, addDays(start, 6)].map((day) => day.slice(0, 7)))]
+    .filter((month) => month <= todayKey().slice(0, 7));
+  for (const month of months) weekMonths[month] = readCache(uid, month);
+  stopWeek = months.map((month) => onMonth(month, (entries) => { weekMonths[month] = entries; }));
+  renderWeek();
+}
+
+const shownWeek = () => addDays(weekStart(todayKey()), -7 * weeksBack);
+
+function moveWeek(weeks) {
+  weeksBack = weeks;
+  watchWeek();
+}
+export const showWeek = () => moveWeek(0);
+export const hideWeek = () => moveWeek(null);
 
 function selectDay(key) {
   selectedDay = key === todayKey() ? null : key;
@@ -224,6 +255,7 @@ function shiftMonth(delta) {
 // For the Home page, which always deals with today.
 export const todayTotal = (id) => totalFor(todayKey(), id);
 export const describeAmount = formatAmount;
+export { formatNumber };
 export const logToday = (id, amount, time) => logEntry(id, amount, todayKey(), time);
 export const showToday = () => { if (uid) selectDay(todayKey()); };
 
@@ -251,6 +283,7 @@ export function startLogs(database, userId, onEditPayment) {
 
   server.series = readCache(uid, 'series');
   watchMonth();
+  watchWeek();
   queuedWrites(uid).forEach(([path, value]) => send(uid, path, value));
 
   // A page the browser is only pre-loading must not write anything yet.
@@ -273,6 +306,9 @@ export function stopLogs() {
   if (stopSeries) stopSeries();
   if (stopEntries) stopEntries();
   stopSeries = stopEntries = null;
+  stopWeek.forEach((stop) => stop());
+  stopWeek = [];
+  weekMonths = {};
   // Logging out removes the readable copy; unsynced writes wait for the next login.
   if (uid) clearCache(uid);
   uid = null;
@@ -289,11 +325,14 @@ function renderCalendarScreen() {
   renderQuickLog();
   renderMonth();
   renderDay();
+  if (weeksBack !== null) renderWeek();
 }
 
 function renderQuickLog() {
   const day = activeDay();
   $('quick-log-title').textContent = dayLabel(day);
+  $('quick-log-date').textContent = day === todayKey()
+    ? parseDay(day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long' }) : '';
   const list = activeSeries();
   $('series-empty-state').classList.toggle('hidden', list.length > 0 || !server.series);
 
@@ -438,6 +477,87 @@ function paymentRow(entry, day) {
   );
 }
 
+// --- Rendering: weekly view ---
+// Total of a series on a day, with writes that wait to sync. Null if that month is not known.
+function weekTotal(day, id, queued) {
+  const known = weekMonths[day.slice(0, 7)];
+  if (!known) return null;
+  const entries = { ...known[day] };
+  for (const [path, value] of queued) {
+    const [kind, entryDay, entryId] = path.split('/');
+    if (kind === 'entries' && entryDay === day) entries[entryId] = value;
+  }
+  return Object.values(entries).filter((e) => e?.seriesId === id).reduce((sum, e) => sum + e.amount, 0);
+}
+
+function renderWeek() {
+  const start = shownWeek();
+  const today = todayKey();
+  const days = weekDays(start);
+  const past = days.filter((day) => day <= today);
+  const thisWeek = weeksBack === 0;
+  $('week-title').textContent = thisWeek ? 'This week' : weeksBack === 1 ? 'Last week' : `${weeksBack} weeks ago`;
+  $('week-dates').textContent = weekLabel(start);
+  $('week-next').disabled = thisWeek;
+
+  const queued = queuedWrites(uid);
+  const totalsOn = (list, id) => list.map((day) => weekTotal(day, id, queued));
+  // Everything that is on, plus what was logged this week and switched off since.
+  const list = Object.entries(series).filter(([id, s]) => !s.archived || totalsOn(past, id).some((total) => total > 0));
+  const known = past.every((day) => weekMonths[day.slice(0, 7)]);
+  const note = !known ? (navigator.onLine ? 'Loading…' : 'This week is not on this device yet. Go online to load it.')
+    : list.length || !server.series ? '' : 'Nothing to log yet. Turn on a series in Settings.';
+  $('week-note').textContent = note;
+  $('week-note').classList.toggle('hidden', !note);
+  $('week-body').classList.toggle('hidden', Boolean(note));
+  if (note) return;
+
+  const head = el('li', { className: 'week-row week-days', ariaHidden: 'true' }, el('span'), el('div', { className: 'week-cells' }, ...days.map((day) => {
+    const name = el('span', { textContent: parseDay(day).toLocaleDateString('en-GB', { weekday: 'narrow' }) });
+    name.classList.toggle('today', day === today);
+    return name;
+  })));
+  $('week-grid').replaceChildren(head, ...list.map(([id, s]) => {
+    const totals = totalsOn(past, id);
+    const said = totals.map((total, i) => `${dayLabel(past[i])}: ${s.goal ? `${formatNumber(total)} of ${formatAmount(s.goal, s.unit)}` : total ? formatAmount(total, s.unit) : 'nothing'}`);
+    const cells = days.map((day, i) => {
+      const total = totals[i] || 0;
+      const cell = el('i', { title: said[i] || '' });
+      // Full colour only when the goal is met, lighter on the way there.
+      const share = !total ? 0 : isMet(total, s.goal) ? 100 : Math.min(60, Math.max(25, (total / s.goal) * 100));
+      cell.style.setProperty('--done', `${share}%`);
+      return cell;
+    });
+    const row = el('div', { className: 'week-cells', ariaLabel: said.join(', ') }, ...cells);
+    row.setAttribute('role', 'img');
+    return el('li', { className: `week-row c-${colorOf(id)}` },
+      el('span', { className: 'week-name', textContent: s.name }), row);
+  }));
+
+  const row = (text, more) => el('li', {}, el('div', { className: 'item-main' },
+    el('div', { className: 'item-name', textContent: text }), el('div', { className: 'item-subtext', textContent: more })));
+
+  // Three sentences. The squares above show the rest.
+  const before = weekDays(addDays(start, -7));
+  const facts = weekFacts(list.filter(([, s]) => !s.archived).map(([id, s]) => (
+    { s, goal: s.goal, totals: totalsOn(past, id), before: totalsOn(before, id) })), thisWeek);
+  $('week-list').replaceChildren(...facts.map(({ kind, item: { s }, met, metBefore, left }) => {
+    if (kind === 'left') {
+      const taps = s.askAmount ? null : tapsFor(left, s.amounts);
+      const size = taps && (s.unit || taps.amount !== 1) ? ` of ${formatAmount(taps.amount, s.unit)}` : '';
+      return row(`${s.name}: ${formatAmount(left, s.unit)} left today`, taps ? `${taps.count} ${taps.count === 1 ? 'tap' : 'taps'}${size}.` : '');
+    }
+    const verb = `${s.name} ${s.goal ? 'goal met' : 'logged'}`;
+    if (met === past.length) return row(`${verb} every day${past.length < 7 ? ' so far' : ''}`, `${met} out of ${past.length} ${thisWeek ? 'this week' : 'that week'}.`);
+    return row(`${verb} on ${met} of ${past.length} days`,
+      metBefore === null ? '' : `${thisWeek ? 'Last week' : 'The week before'} it was ${metBefore} of 7.`);
+  }));
+  $('week-goals-note').classList.toggle('hidden', thisWeek);
+}
+
+$('week-prev').addEventListener('click', () => moveWeek(weeksBack + 1));
+$('week-next').addEventListener('click', () => moveWeek(weeksBack - 1));
+
 // --- Rendering: config screen ---
 function renderSeriesConfig() {
   if (!server.series) return;
@@ -519,7 +639,10 @@ $('month-next').addEventListener('click', () => shiftMonth(1));
 $('month-today').addEventListener('click', () => selectDay(todayKey()));
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && uid) selectDay(activeDay());
+  if (document.hidden || !uid) return;
+  selectDay(activeDay());
+  // The app may have been left open overnight.
+  if (weeksBack !== null) watchWeek();
 });
 
 for (const type of ['online', 'offline']) {

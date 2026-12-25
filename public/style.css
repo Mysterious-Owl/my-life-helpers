@@ -194,7 +194,50 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .entry-time { margin-left: 0.25rem; color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
 
 /* Home */
+/* Week or month, at the top of both */
+.switch-pages { display: flex; max-width: 360px; margin-bottom: 0.75rem; padding: 4px; border-radius: 16px; background: var(--panel); }
+.switch-pages a:not(.add-btn) {
+  display: grid; place-items: center; flex: 1; min-height: 48px; border-radius: 12px;
+  color: var(--muted); font-weight: 700; text-decoration: none;
+}
+.switch-pages a[aria-current] { background: var(--ink); color: var(--bg); }
+
+/* Weekly view: each square gets its full colour when the goal is met */
+#week-title { flex: 1; }
+#week-screen .page-head { margin-bottom: 0; }
+#week-screen .page-head .icon-btn:last-child { margin-right: -0.75rem; }
+#week-dates { margin-bottom: 0.75rem; }
+.week-grid { margin-bottom: 0.5rem; }
+.week-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(218px, 68%)); align-items: center; gap: 0.5rem; min-height: 34px; }
+.week-days { color: var(--muted); font-size: 0.875rem; text-align: center; }
+.week-days .today { color: var(--ink); font-weight: 800; }
+.week-name { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.week-cells { display: grid; grid-template-columns: repeat(7, minmax(0, 26px)); gap: 6px; align-items: center; justify-content: end; }
+.week-cells i { --done: 0%; aspect-ratio: 1; border-radius: 9px; background: color-mix(in srgb, var(--c) var(--done), var(--panel)); }
+#week-body .rows > li { min-height: 72px; }
+
 .day-marks b { font-size: 0.875rem; line-height: 1; }
+.head-main { flex: 1; }
+.head-main h1 { overflow-wrap: anywhere; }
+.head-main .subtitle { margin-top: 0.25rem; }
+.head-main .subtitle:empty { display: none; }
+.head-row { display: flex; align-items: center; }
+.head-row .head-link { gap: 0.25rem; padding-right: 0; }
+.head-row .head-link .icon { width: 18px; height: 18px; }
+.strip { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 2px; margin-bottom: 0.75rem; text-align: center; }
+#home-late:not(:empty) + .strip { margin-top: 0.75rem; }
+.strip b { padding: 7px 0; border-radius: 8px; background: var(--panel); font-size: 0.8125rem; font-weight: 500; line-height: 1.35; }
+.strip .due { background: var(--primary); color: var(--on-primary); font-weight: 700; }
+.strip .urgent { background: var(--error); color: var(--bg); }
+.rows > .bill-short { min-height: 60px; }
+.bill-short .deal-btn { min-height: 59px; }
+.bill-short .item-main span { display: block; }
+.bill-short .item-subtext { font-size: 0.875rem; }
+.bill-short .urgent-text { color: var(--error); font-weight: 600; }
+.bill-short .amount-input { flex: 0 0 84px; height: 48px; padding: 0; border: 0; border-bottom: 1px solid var(--muted); border-radius: 0; background: none; }
+.bill-short .no-bill { width: 48px; height: 48px; margin: 0 -0.75rem 0 -0.5rem; }
+.link-row { font-size: 0.875rem; font-weight: 400; }
+.link-row .item-subtext { font-size: inherit; }
 .undated { margin: 1rem 0 0; }
 .log-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.625rem; }
 .log-btn {
@@ -248,6 +291,24 @@ dialog h2 { margin-bottom: 1rem; font-size: 1.5rem; }
 #config-screen { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 4rem; align-items: start; }
 #config-screen .back { display: none; }
 #config-screen .menu-row.active { color: var(--primary); }
+/* People: one line each, opening to their deals */
+.rows > li:has(> .person) { display: block; }
+.person summary { display: flex; align-items: center; gap: 0.75rem; min-height: 64px; list-style: none; cursor: pointer; }
+.person summary::-webkit-details-marker { display: none; }
+.person summary .icon { color: var(--muted); transition: transform 0.15s; }
+.person[open] summary .icon { transform: rotate(180deg); }
+.person .item-main > span { display: block; }
+.person-name { font-size: 1.125rem; font-weight: 700; overflow-wrap: anywhere; }
+.person-deals > li { display: flex; }
+#week-screen .icon-btn { width: 48px; height: 48px; }
+.person-deals .deal-btn { min-height: 48px; }
+.person-deals .deal-btn { font-size: 0.9375rem; }
+.person-deals .item-subtext { font-size: 0.8125rem; }
+.deal-date { color: var(--muted); }
+.deal-amount { min-width: 62px; font-weight: 600; text-align: right; }
+.person .button-row { padding: 0.5rem 0 1rem; }
+.person .button-row .btn { flex: 1; }
+
 #config-screen .hint { margin-bottom: 0.75rem; }
 .series-row.off .menu-row { color: var(--muted); }
 .series-row.off .series-emoji { opacity: 0.6; }
