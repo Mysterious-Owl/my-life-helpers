@@ -557,14 +557,15 @@ function dueStatus(dueDate) {
   return graceEnd > today ? `Grace till ${shortDate(graceEnd)}` : `Was due ${shortDate(dueDate)}`;
 }
 
-// Two lines: card, bank and due date, then amount, bank app and "no bill".
-function billRow(due) {
+// On Cards, two lines: card, bank and due date, then amount, bank app and "no bill".
+// On Home a short row: card and due date, then the amount. Tapping it opens the edit form.
+function billRow(due, short = false) {
   const { id, bill, card, cardId, dueDate } = due;
   const label = cardLabel(card);
-  const urgent = daysBetween(dayKey(new Date()), dueDate) <= 7;
+  const urgent = daysBetween(dayKey(new Date()), dueDate) <= URGENT_DAYS;
   const li = document.createElement('li');
-  li.className = 'bill';
-  li.innerHTML = `
+  li.className = short ? 'bill-short' : 'bill';
+  li.innerHTML = short ? shortBill(due, urgent) : `
     ${paidButton(`Mark ${label} bill paid`)}
     <div class="bill-line">
       <span class="bill-name">${escapeHtml(card.name)}</span>
@@ -599,7 +600,7 @@ function billRow(due) {
   const paidTitle = `${label} bill paid`;
   li.querySelector('.paid-btn').addEventListener('click', () =>
     (bill ? markPaid('creditCards', id, bill, paidTitle) : markExpectedPaid(due, paidTitle, takeAmount())));
-  li.querySelector('.amount-btn')?.addEventListener('click', () => editTransaction('creditCards', id, `${label} bill`));
+  li.querySelector('.amount-btn, .bill-edit')?.addEventListener('click', () => editTransaction('creditCards', id, `${label} bill`));
   li.querySelector('.no-bill')?.addEventListener('click', () => skipBill(due));
   li.querySelector('.open-app')?.addEventListener('click', () => openApp(card.app, `The ${card.bank} app`));
   return li;
@@ -637,7 +638,6 @@ function renderCards() {
   const due = allDue();
   const noAmount = due.filter(({ bill }) => !bill).length;
   drawBills($('cc-list'), due.map(billRow));
-  $('cc-total-amount').textContent = formatINR(due.reduce((sum, { bill }) => sum + (bill?.amount || 0), 0));
 function shortBill({ bill, card, cardId, dueDate }, urgent) {
   const label = escapeHtml(cardLabel(card));
   // The bank only where the name alone could mean two cards
@@ -662,6 +662,7 @@ function dueDay(dueDate) {
     : new Date(`${dueDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
 }
 
+  $('cc-total-amount').textContent = formatINR(due.reduce((sum, { bill }) => sum + (bill?.amount || 0), 0));
   $('cc-total-label').textContent = `to pay${noAmount ? `, plus ${noAmount} without amount` : ''}`;
   $('cc-empty-state').classList.toggle('hidden', due.length > 0);
 
@@ -672,14 +673,17 @@ function dueDay(dueDate) {
 }
 
 // --- Home ---
-const SOON_DAYS = 7;
+const HOME_BILLS = 3; // the rest are on Cards
 
 function renderPending() {
-  const today = dayKey(new Date());
-  const due = allDue();
-  const soon = due.filter(({ dueDate }) => daysBetween(today, dueDate) <= SOON_DAYS);
+  const { days, late, soon, later } = dueStrip(allDue(), dayKey(new Date()));
+  const due = [...late, ...soon, ...later];
+  // Every late bill, then the next ones.
+  const next = soon.slice(0, Math.max(1, HOME_BILLS - late.length));
+  const rows = next.map((bill) => billRow(bill, true));
+  const more = due.length - late.length - next.length;
+  if (more) rows.push(linkRow(`<b>${more} ${late.length || next.length ? 'more ' : ''}${more === 1 ? 'bill' : 'bills'}</b>`, '/cards'));
   const open = Object.values(deals).filter((deal) => !deal.isPaid);
-  const rows = soon.map(billRow);
   if (open.length) {
     const net = netOf(open);
     rows.push(linkRow(`<b>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</b> <span class="item-subtext">${net < 0 ? 'you owe' : 'owed'} ${shortINR(Math.abs(net))} net</span>`, '/people'));
@@ -716,7 +720,10 @@ function renderStrip(days, soon) {
 }
 
 function renderHomeLog() {
+  drawBills($('home-late'), late.map((bill) => billRow(bill, true)));
   const byId = new Map(logSeries);
+  renderStrip(days, soon);
+  $('home-pending-note').classList.toggle('hidden', billsLoaded);
   // The buttons chosen for the widget, or everything if none were chosen.
   const chosen = [...new Set(quickButtons || [])].filter((id) => byId.has(id));
   const ids = chosen.length ? chosen : [...byId.keys()];
@@ -728,10 +735,12 @@ function renderHomeLog() {
     btn.type = 'button';
     btn.className = `log-btn c-${colorOf(id)}`;
     btn.classList.toggle('logged', total > 0);
-    btn.innerHTML = '<span class="log-emoji"></span><span class="log-name"></span><span class="log-total"></span>';
-    btn.children[0].textContent = s.emoji;
-    btn.children[1].textContent = s.name;
-    btn.children[2].textContent = total > 0 ? describeAmount(total, s.unit)
+    btn.style.setProperty('--done', `${!total ? 0 : s.goal ? Math.min(100, (total / s.goal) * 100) : 100}%`);
+    btn.innerHTML = '<span class="log-emoji"></span><span class="log-text"><span class="log-name"></span><span class="log-total"></span></span>';
+    btn.querySelector('.log-emoji').textContent = s.emoji;
+    btn.querySelector('.log-name').textContent = s.name;
+    btn.querySelector('.log-total').textContent = total > 0
+      ? s.goal ? `${formatNumber(total)} of ${describeAmount(s.goal, s.unit)}` : `${s.unit ? describeAmount(total, s.unit) : formatNumber(total)} today`
       : s.askAmount || s.askTime ? '' : `+${describeAmount(s.amounts[0], s.unit)}`;
     btn.addEventListener('click', () => (s.askAmount || s.askTime ? askThenLog(id, s) : logToday(id, s.amounts[0])));
     return btn;
@@ -794,49 +803,6 @@ function renderDeals() {
   renderPending();
 }
 
-function loadTransactions() {
-  billsLoaded = false;
-  unsubscribe.push(
-    onValue(userRef('transactions/creditCards'), (snapshot) => {
-      bills = snapshot.val() || {};
-      billsLoaded = true;
-      renderCards();
-      notifyNative();
-    }),
-    onValue(userRef('transactions/personalDeals'), (snapshot) => {
-      deals = snapshot.val() || {};
-      renderDeals();
-const personName = (id) => (people[id] || { name: 'Unknown Person' }).name;
-const signedINR = (amount) => `${amount < 0 ? '−' : '+'}${shortINR(Math.abs(amount))}`;
-const amountClass = (amount) => (amount < 0 ? 'taken-amount' : amount > 0 ? 'given-amount' : '');
-const paidBackTitle = (name, deal) => (deal.type === 'given' ? `${name} paid you back` : `Paid back ${name}`);
-const openPeople = new Set(); // whose deals are shown
-
-    })
-  );
-}
-
-// --- Paid: the transaction and its calendar log change together ---
-function paidButton(label) {
-  return `<button type="button" class="paid-btn" aria-label="${escapeHtml(label)}" title="Mark as paid"><svg class="icon"><use href="#i-check"/></svg></button>`;
-}
-
-async function markPaid(kind, id, txn, title, isNew = false) {
-  const now = new Date();
-  await update(userRef(''), paidChanges(kind, id, txn, title, now, isNew));
-  showToast(`${title}. Added to calendar`, () => markUnpaid(`${kind}/${id}`, dayKey(now)));
-}
-
-// A bill can be paid before its amount is known; the amount is then 0.
-function markExpectedPaid({ cardId, billDate, dueDate }, title, amount) {
-  const now = new Date().toISOString();
-  const id = push(userRef('transactions/creditCards')).key;
-  return markPaid('creditCards', id, { cardId, amount, billDate, dueDate, dateAdded: now }, title, true);
-}
-
-const markUnpaid = (payment, day) => update(userRef(''), unpaidChanges(payment, day));
-
-function unpaidChanges(payment, day) {
 // One line for a person with the net amount, which opens to the single deals.
 function personRow(group) {
   const { personId, open, net } = group;
@@ -975,6 +941,56 @@ function editTransaction(kind, id, title, paidDay) {
   $('edit-due').value = due;
   $('edit-unpaid').classList.toggle('hidden', !paidDay);
   $('edit-delete').textContent = isBill ? 'Delete bill' : 'Delete deal';
+function loadTransactions() {
+  unsubscribe.push(
+    onValue(userRef('transactions/creditCards'), (snapshot) => {
+      bills = snapshot.val() || {};
+      billsLoaded = true;
+      saveMoney();
+      renderCards();
+      arrived('bills');
+      notifyNative();
+    }),
+    onValue(userRef('transactions/personalDeals'), (snapshot) => {
+      deals = snapshot.val() || {};
+      saveMoney();
+      renderDeals();
+      arrived('deals');
+    })
+  );
+}
+
+// --- Paid: the transaction and its calendar log change together ---
+function paidButton(label) {
+  return `<button type="button" class="paid-btn" aria-label="${escapeHtml(label)}" title="Mark as paid"><svg class="icon"><use href="#i-check"/></svg></button>`;
+}
+
+async function markPaid(kind, id, txn, title, isNew = false) {
+  const now = new Date();
+  await update(userRef(''), paidChanges(kind, id, txn, title, now, isNew));
+  showToast(`${title}. Added to calendar`, () => markUnpaid(`${kind}/${id}`, dayKey(now)));
+}
+
+function paidChanges(kind, id, txn, title, now, isNew = false) {
+  const txnPath = `transactions/${kind}/${id}`;
+  return {
+    ...(isNew
+      ? { [txnPath]: { ...txn, isPaid: true, datePaid: now.toISOString() } }
+      : { [`${txnPath}/isPaid`]: true, [`${txnPath}/datePaid`]: now.toISOString() }),
+    [`logs/entries/${dayKey(now)}/paid-${id}`]: { payment: `${kind}/${id}`, title, amount: txn.amount, at: now.toISOString() }
+  };
+}
+
+// A bill can be paid before its amount is known; the amount is then 0.
+function markExpectedPaid({ cardId, billDate, dueDate }, title, amount) {
+  const now = new Date().toISOString();
+  const id = push(userRef('transactions/creditCards')).key;
+  return markPaid('creditCards', id, { cardId, amount, billDate, dueDate, dateAdded: now }, title, true);
+}
+
+const markUnpaid = (payment, day) => update(userRef(''), unpaidChanges(payment, day));
+
+function unpaidChanges(payment, day) {
 
   const dialog = $('edit-dialog');
   dialog.returnValue = '';
@@ -1029,16 +1045,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // --- Offline ---
-// Finance data is not stored on the device, so lock it rather than show an
-  $('edit-paid').classList.toggle('hidden', isBill || Boolean(paidDay)); // bills have a tick in their row
-// empty list or accept a bill that would be lost. Calendar logging still works.
-  // A part payment is taken back with "Mark as not paid", so nothing owed gets lost.
-  const parent = isBill ? null : openPartOf(id);
-  $('edit-delete').classList.toggle('hidden', Boolean(parent));
-  const hasParts = !isBill && !paidDay && originalAmount(deals, id) !== txn.amount;
-  $('edit-amount-label').textContent = hasParts ? 'Amount left (₹)' : 'Amount (₹)';
-  if (parent) $('edit-amount').max = addMoney(txn.amount, deals[parent].amount, -0.01);
-  else $('edit-amount').removeAttribute('max');
+// Lock the finance data rather than accept a bill that would be lost, or one based
+// on an old copy. Calendar logging still works.
 function updateOnlineState() {
   const offline = !navigator.onLine;
   document.querySelectorAll('.offline-note').forEach(el => el.classList.toggle('hidden', !offline));

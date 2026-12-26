@@ -61,3 +61,21 @@ export function expectedBill(cardId, card, bills, today) {
   if (card.skippedBill === billDate || hasBill(cardId, card, bills, billDate)) return null;
   return { billDate, dueDate: nextAfter(Number(card.dueDay), billDate) };
 }
+
+// Days shown on Home, and from how many days ahead a due date is red.
+const STRIP_DAYS = 14;
+export const URGENT_DAYS = 7;
+
+// Splits what is due into late, on the strip, and after it. One entry a day, today first.
+export function dueStrip(due, today) {
+  const days = Array.from({ length: STRIP_DAYS }, (_, i) => {
+    const key = addDays(today, i);
+    return { key, urgent: i <= URGENT_DAYS, bills: due.filter(({ dueDate }) => dueDate === key) };
+  });
+  return {
+    days,
+    late: due.filter(({ dueDate }) => dueDate < today),
+    soon: days.flatMap(({ bills }) => bills),
+    later: due.filter(({ dueDate }) => dueDate > days.at(-1).key),
+  };
+}
