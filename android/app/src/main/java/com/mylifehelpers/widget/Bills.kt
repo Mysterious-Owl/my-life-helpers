@@ -27,24 +27,32 @@ object BillDates {
         return if (here > date) here else inMonth(YearMonth.from(date).plusMonths(1), day)
     }
 
-    /** The latest statement date, if its bill should have been added by [today]. */
-    fun statementToAdd(billDay: Int, today: LocalDate): LocalDate? =
-        lastOn(billDay, today).takeIf { today >= it.plusDays(ADD_BILL_WITHIN_DAYS) }
+    /** True once the bill of statement date [billDate] should have been added. */
+    fun shouldBeAdded(billDate: LocalDate, today: LocalDate) = today >= billDate.plusDays(ADD_BILL_WITHIN_DAYS)
 }
 
-data class UnpaidBill(val id: String, val card: String, val amount: Double, val due: LocalDate, val graceEnd: LocalDate)
-data class MissingBill(val cardId: String, val card: String, val billDate: LocalDate)
+/** [app] is the package of the card's bank app, null if none was chosen. */
+data class UnpaidBill(
+    val id: String, val card: String, val amount: Double, val due: LocalDate, val graceEnd: LocalDate, val app: String? = null)
+
+/** A statement that is out, but whose bill was not added: due like any bill, amount unknown. */
+data class MissingBill(
+    val cardId: String, val card: String, val billDate: LocalDate, val due: LocalDate, val graceEnd: LocalDate)
+
+// With the bank, since "Airtel bill" alone could be the phone bill.
+fun cardLabel(card: JSONObject) =
+    if (card.has("name")) "${card.optString("name")} (${card.optString("bank")})" else "Credit card"
 
 /** What the last sync knows about bills. */
 class Bills(config: JSONObject, transactions: JSONObject) {
     val alarmTime: LocalTime
     val unpaid: List<UnpaidBill>
+    private val graceDays = (config.optJSONObject("reminders") ?: JSONObject()).optLong("graceDays", 3)
     private val cards = config.optJSONObject("creditCards") ?: JSONObject()
     private val billDates = mutableSetOf<Pair<String, LocalDate>>() // card id and statement date of every bill
 
     init {
         val reminders = config.optJSONObject("reminders") ?: JSONObject()
-        val graceDays = reminders.optLong("graceDays", 3)
         alarmTime = runCatching { LocalTime.parse(reminders.optString("alarmTime", "18:00")) }.getOrDefault(LocalTime.of(18, 0))
 
         unpaid = transactions.keys().asSequence().toList().mapNotNull { id ->
@@ -61,22 +69,21 @@ class Bills(config: JSONObject, transactions: JSONObject) {
             if (billDate != null) billDates += cardId to billDate
 
             if (bill.optBoolean("isPaid")) null
-            else UnpaidBill(id, label(card), bill.optDouble("amount", 0.0), due, due.plusDays(graceDays))
+            else UnpaidBill(id, cardLabel(card), bill.optDouble("amount", 0.0), due, due.plusDays(graceDays),
+                card.optString("app").ifEmpty { null })
         }.sortedBy { it.due }
     }
 
-    // With the bank, since "Airtel bill" alone could be the phone bill.
-    private fun label(card: JSONObject) =
-        if (card.has("name")) "${card.optString("name")} (${card.optString("bank")})" else "Credit card"
-
     private fun date(json: JSONObject, key: String) = runCatching { LocalDate.parse(json.getString(key)) }.getOrNull()
 
+    /** The latest statement of every card that has no bill for it and is not marked "No bill". */
     fun missing(today: LocalDate): List<MissingBill> = cards.keys().asSequence().toList().mapNotNull { id ->
         val card = cards.optJSONObject(id) ?: return@mapNotNull null
         val billDay = card.optInt("billDay")
         if (billDay < 1) return@mapNotNull null
-        val statement = BillDates.statementToAdd(billDay, today) ?: return@mapNotNull null
-        if ((id to statement) in billDates || card.optString("skippedBill") == statement.toString()) null
-        else MissingBill(id, label(card), statement)
-    }
+        val statement = BillDates.lastOn(billDay, today)
+        if ((id to statement) in billDates || card.optString("skippedBill") == statement.toString()) return@mapNotNull null
+        val due = BillDates.nextAfter(card.optInt("dueDay", 31).coerceAtLeast(1), statement)
+        MissingBill(id, cardLabel(card), statement, due, due.plusDays(graceDays))
+    }.sortedBy { it.due }
 }

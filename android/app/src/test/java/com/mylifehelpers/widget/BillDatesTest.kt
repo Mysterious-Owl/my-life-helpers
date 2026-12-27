@@ -1,7 +1,8 @@
 package com.mylifehelpers.widget
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -22,7 +23,7 @@ class BillDatesTest {
     }
 
     @Test fun billMustBeAddedWithinThreeDays() {
-        assertNull(BillDates.statementToAdd(5, d("2026-12-07")))
-        assertEquals(d("2026-12-05"), BillDates.statementToAdd(5, d("2026-12-08")))
+        assertFalse(BillDates.shouldBeAdded(d("2026-12-05"), d("2026-12-07")))
+        assertTrue(BillDates.shouldBeAdded(d("2026-12-05"), d("2026-12-08")))
     }
 }

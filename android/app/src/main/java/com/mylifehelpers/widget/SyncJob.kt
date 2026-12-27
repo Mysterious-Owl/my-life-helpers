@@ -27,6 +27,10 @@ object Sync {
                 Api.write(uid, "logs/$path", value, token)
                 store.confirm(uid, path, value)
             }
+            for ((key, action) in store.billActions()) {
+                sendBillAction(uid, key, action, token)
+                store.confirmBillAction(uid, key, action)
+            }
             val day = Store.today()
             val (series, entries, config, bills) = readAll(
                 uid, token, "logs/series", "logs/entries/$day", "config", "transactions/creditCards")
@@ -49,6 +53,29 @@ object Sync {
             Log.i("Sync", "No connection, will retry")
             false
         }
+    }
+
+    /** The same changes as markPaid, markUnpaid and skipBill in public/app.js. */
+    private fun sendBillAction(uid: String, key: String, action: JSONObject, token: String) {
+        val id = key.substringAfter(':')
+        if (key.startsWith("card:")) {
+            // Not if the card was removed meanwhile: that would leave half a card behind.
+            if (!Api.read(uid, "config/creditCards/$id", token).has("name")) return
+            return Api.update(uid, JSONObject().put("config/creditCards/$id/skippedBill", action.get("skippedBill")), token)
+        }
+        val bill = Api.read(uid, "transactions/creditCards/$id", token)
+        val paid = action.getBoolean("paid")
+        // Deleted, or already changed on another device
+        if (!bill.has("cardId") || bill.optBoolean("isPaid") == paid) return
+        val entry = if (!paid) JSONObject.NULL else {
+            val card = Api.read(uid, "config/creditCards/${bill.getString("cardId")}", token)
+            JSONObject().put("payment", "creditCards/$id").put("title", "${cardLabel(card)} bill paid")
+                .put("amount", bill.opt("amount") ?: 0).put("at", action.getString("at"))
+        }
+        Api.update(uid, JSONObject()
+            .put("transactions/creditCards/$id/isPaid", paid)
+            .put("transactions/creditCards/$id/datePaid", if (paid) action.getString("at") else JSONObject.NULL)
+            .put("logs/entries/${action.getString("day")}/paid-$id", entry), token)
     }
 
     /** Reads at the same time rather than one after the other. */

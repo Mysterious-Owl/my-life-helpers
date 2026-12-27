@@ -10,24 +10,31 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
-import java.text.NumberFormat
+import android.net.Uri
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * Each morning: a notification for every bill past its due date, and for every statement
- * not added 3 days after its bill date. On the last grace day (6 pm by default): an alarm.
+ * Each morning: a notification for every bill that is due within 2 days, today or late, with
+ * or without an amount, and one for statements not added 3 days after their bill date (see
+ * BillReminders). On the last grace day (6 pm by default): an alarm.
  */
 object Reminders {
     const val ACTION_DAILY = "com.mylifehelpers.widget.DAILY"
     const val ACTION_ALARM = "com.mylifehelpers.widget.ALARM"
     const val ACTION_SNOOZED = "com.mylifehelpers.widget.SNOOZED"
     const val ACTION_STOP = "com.mylifehelpers.widget.STOP"
+    const val ACTION_PAID = "com.mylifehelpers.widget.PAID"
+    const val ACTION_NO_BILL = "com.mylifehelpers.widget.NO_BILL"
+    private const val EXTRA_CARD = "card"
+    private const val EXTRA_DAY = "day"
+    private const val UNDO = "undo"
+    private const val EXTRA_BILL_DATE = "billDate"
+    private const val SUMMARY = "summary"
+    private const val DONE = "done:" // notifications that confirm "Paid" or "No bill"
     private const val CHANNEL_BILLS = "bills"
     private const val CHANNEL_ALARM = "bill-alarm"
     private const val ALARM_ID = 2
@@ -36,8 +43,7 @@ object Reminders {
 
     private fun bills(context: Context) = Store.get(context).run { Bills(config, bills) }
     private fun notifications(context: Context) = context.getSystemService(NotificationManager::class.java)
-    private fun money(amount: Double) = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-IN")).format(amount)
-    private fun day(date: LocalDate) = date.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))
+    private fun money(amount: Double) = BillReminders.money(amount)
 
     /** Call whenever bills may have changed. Also gives today's reminders if they were missed. */
     @Synchronized
@@ -51,8 +57,11 @@ object Reminders {
             notifyToday(context, bills, today)
             store.lastDailyCheck = today.toString()
         } else {
-            removeResolved(context, bills, today)
+            // Until the morning, what is shown is still about the day before.
+            val shownDay = runCatching { LocalDate.parse(store.lastDailyCheck) }.getOrDefault(today)
+            refreshShown(context, BillReminders.plan(bills.unpaid, bills.missing(shownDay), shownDay))
         }
+        if (bills.unpaid.none { it.graceEnd <= today }) stopAlarm(context)
 
         schedule(context, ACTION_DAILY, now.with(MORNING).let { if (it > now) it else it.plusDays(1) })
         val next = bills.unpaid.map { it.graceEnd.atTime(bills.alarmTime) }.filter { it > now }.minOrNull()
@@ -77,38 +86,105 @@ object Reminders {
 
     // --- Morning notifications ---
     private fun notifyToday(context: Context, bills: Bills, today: LocalDate) {
-        removeResolved(context, bills, today)
-        for (bill in bills.unpaid.filter { it.due < today }) {
-            val grace = when {
-                bill.graceEnd > today -> "Grace period ends ${day(bill.graceEnd)}."
-                bill.graceEnd == today -> "Today is the last grace day."
-                else -> "Grace period ended ${day(bill.graceEnd)}."
-            }
-            post(context, "due:${bill.id}", "${bill.card} bill is not paid", "${money(bill.amount)} was due ${day(bill.due)}. $grace")
-        }
-        // One notification for all of them, as many cards can share a bill week.
-        val missing = bills.missing(today)
-        if (missing.isNotEmpty()) {
-            val title = if (missing.size == 1) "Add your ${missing[0].card} bill" else "Add ${missing.size} card bills"
-            post(context, "missing", title, missing.joinToString("\n") { "${it.card}: bill of ${day(it.billDate)}" })
-        }
+        val store = Store.get(context)
+        val plan = BillReminders.plan(bills.unpaid, bills.missing(today), today)
+        refreshShown(context, plan)
+        val new = plan.filter { it.early == null || it.early !in store.earlyReminders }
+        store.earlyReminders = plan.mapNotNull { it.early }.toSet()
+        new.forEach { post(context, it, grouped = new.size > 1, alert = true) }
+        // Several together: one sound for all of them, and Android folds them into one.
+        if (new.size > 1) notifications(context).notify(SUMMARY, 1, builder(context, "${new.size} bill reminders", new.joinToString("\n") { it.title })
+            .setGroup(CHANNEL_BILLS).setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            .setContentIntent(openApp(context, "/cards")).build())
     }
 
-    private fun post(context: Context, tag: String, title: String, text: String) {
-        val manager = notifications(context)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_BILLS, "Bill reminders", NotificationManager.IMPORTANCE_HIGH))
-        manager.notify(tag, 1, Notification.Builder(context, CHANNEL_BILLS)
+    private fun builder(context: Context, title: String, text: String): Notification.Builder {
+        notifications(context).createNotificationChannel(NotificationChannel(CHANNEL_BILLS, "Bill reminders", NotificationManager.IMPORTANCE_HIGH))
+        return Notification.Builder(context, CHANNEL_BILLS)
             .setSmallIcon(R.drawable.ic_bill).setContentTitle(title).setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            .setContentIntent(openApp(context, "/cards")).setAutoCancel(true).build())
+            .setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
     }
 
-    private fun removeResolved(context: Context, bills: Bills, today: LocalDate) {
-        val current = bills.unpaid.filter { it.due < today }.map { "due:${it.id}" } +
-            if (bills.missing(today).isEmpty()) emptyList() else listOf("missing")
+    private fun post(context: Context, reminder: Reminder, grouped: Boolean, alert: Boolean) {
+        val cards = openApp(context, "/cards")
+        val builder = builder(context, reminder.title, reminder.text).setContentIntent(cards)
+        // Only a group's summary gives sound, so a reminder alone in its own group stays silent.
+        if (grouped || !alert) builder.setGroup(if (grouped) CHANNEL_BILLS else reminder.tag).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+        reminder.paid?.let { bill ->
+            builder.addAction(change("Paid", action(context, ACTION_PAID, bill.id, bill.card), context))
+            val bankApp = bill.app?.let(context.packageManager::getLaunchIntentForPackage)
+            if (bankApp != null) builder.addAction(button("Open bank app",
+                PendingIntent.getActivity(context, bill.app.hashCode(), bankApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), IMMUTABLE)))
+        }
+        reminder.noAmount?.let { bill ->
+            builder.addAction(button("Add amount", cards))
+            builder.addAction(change("No bill", action(context, ACTION_NO_BILL, bill.cardId, bill.card)
+                .putExtra(EXTRA_BILL_DATE, bill.billDate.toString()), context))
+        }
+        notifications(context).notify(reminder.tag, 1, builder.build())
+    }
+
+    private fun button(label: String, intent: PendingIntent) = Notification.Action.Builder(null, label, intent)
+
+    /** A button that changes a bill. Only on an unlocked phone, so a pocket cannot press it. */
+    private fun change(label: String, intent: Intent, context: Context) =
+        button(label, PendingIntent.getBroadcast(context, 0, intent, IMMUTABLE)).setAuthenticationRequired(true)
+
+    private fun Notification.Builder.addAction(action: Notification.Action.Builder) = addAction(action.build())
+
+    // The address keeps the buttons of different bills apart.
+    private fun action(context: Context, action: String, id: String, card: String) =
+        Intent(context, ReminderReceiver::class.java).setAction(action).setData(Uri.fromParts("bill", id, null)).putExtra(EXTRA_CARD, card)
+
+    /** Removes notifications that no longer apply, and corrects the text of the rest without a sound. */
+    private fun refreshShown(context: Context, plan: List<Reminder>) {
         val manager = notifications(context)
-        manager.activeNotifications.filter { it.tag != null && it.tag !in current }.forEach { manager.cancel(it.tag, it.id) }
-        if (bills.unpaid.none { it.graceEnd <= today }) stopAlarm(context)
+        val shown = manager.activeNotifications.filter { it.tag != null && it.tag != SUMMARY && !it.tag.startsWith(DONE) }
+        val current = plan.associateBy { it.tag }
+        for (old in shown) {
+            val reminder = current[old.tag]
+            val extras = old.notification.extras
+            if (reminder == null) manager.cancel(old.tag, old.id)
+            else if (extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() != reminder.title ||
+                extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() != reminder.text
+            ) post(context, reminder, grouped = old.notification.group == CHANNEL_BILLS, alert = false)
+        }
+        if (shown.none { it.tag in current }) manager.cancel(SUMMARY, 1)
+    }
+
+    /** "Paid" or "No bill" was tapped, or its Undo. Saved on the phone first, so it also works offline. */
+    fun changeBill(context: Context, intent: Intent) {
+        val store = Store.get(context)
+        val id = intent.data?.schemeSpecificPart ?: return
+        val card = intent.getStringExtra(EXTRA_CARD).orEmpty()
+        val undo = intent.data?.scheme == UNDO
+        val manager = notifications(context)
+        if (!store.signedIn) return
+        val reverse = Intent(intent).setData(Uri.fromParts(UNDO, id, null))
+        val message: String
+        if (intent.action == ACTION_PAID) {
+            val day = intent.getStringExtra(EXTRA_DAY) ?: Store.today()
+            store.setPaid(id, day, paid = !undo)
+            reverse.putExtra(EXTRA_DAY, day)
+            message = "Marked as paid"
+        } else {
+            store.setSkippedBill(id, if (undo) null else intent.getStringExtra(EXTRA_BILL_DATE))
+            message = "No bill this time"
+        }
+        if (undo) {
+            manager.cancel("$DONE$id", 1)
+            // Show the reminder again, quietly.
+            val today = LocalDate.now()
+            val bills = bills(context)
+            BillReminders.plan(bills.unpaid, bills.missing(today), today)
+                .find { it.paid?.id == id || it.noAmount?.cardId == id }
+                ?.let { post(context, it, grouped = false, alert = false) }
+        } else {
+            manager.notify("$DONE$id", 1, builder(context, card, message)
+                .setGroup("$DONE$id").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY) // no sound
+                .setContentIntent(openApp(context, "/cards")).setTimeoutAfter(10 * 60_000)
+                .addAction(change("Undo", reverse, context)).build())
+        }
     }
 
     // --- Alarm ---
@@ -169,11 +245,16 @@ class ReminderReceiver : BroadcastReceiver() {
         val action = intent.action
         if (action == Reminders.ACTION_STOP) return Reminders.stopAlarm(context)
 
+        val changesBill = action == Reminders.ACTION_PAID || action == Reminders.ACTION_NO_BILL
         val pending = goAsync()
         thread {
             try {
+                if (changesBill) {
+                    Reminders.changeBill(context, intent)
+                    Reminders.update(context) // the reminder goes away at once
+                }
                 // A bill may have been paid on another device. Try briefly, then go by what is known.
-                if (action == Reminders.ACTION_DAILY || action == Reminders.ACTION_ALARM || action == Reminders.ACTION_SNOOZED) {
+                if (action == Reminders.ACTION_DAILY || action == Reminders.ACTION_ALARM || action == Reminders.ACTION_SNOOZED || changesBill) {
                     thread { Sync.run(context) }.join(6_000)
                 }
                 when (action) {

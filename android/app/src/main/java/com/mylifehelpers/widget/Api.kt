@@ -12,7 +12,7 @@ class HttpError(val code: Int, val body: String) : IOException("HTTP $code")
 object Api {
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
 
-    private fun request(method: String, url: String, body: String? = null, type: String = "application/json"): String {
+    private fun request(method: String, url: String, body: String? = null, type: String = "application/json", override: String? = null): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         // No disconnect() at the end: the connection is reused, which saves a new secure
         // handshake for every request of a sync.
@@ -20,6 +20,7 @@ object Api {
             connection.requestMethod = method
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
+            if (override != null) connection.setRequestProperty("X-HTTP-Method-Override", override)
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", type)
@@ -46,6 +47,12 @@ object Api {
 
     private fun dbUrl(uid: String, path: String, token: String) =
         "${BuildConfig.DB_URL}/users/$uid/$path.json?auth=${enc(token)}${BuildConfig.DB_PARAMS}"
+
+    /** Changes several places under the user in one step. Keys are paths, null deletes. */
+    fun update(uid: String, changes: JSONObject, token: String) {
+        val url = "${BuildConfig.DB_URL}/users/$uid.json?auth=${enc(token)}${BuildConfig.DB_PARAMS}"
+        request("POST", url, changes.toString(), override = "PATCH")
+    }
 
     fun read(uid: String, path: String, token: String): JSONObject {
         val text = request("GET", dbUrl(uid, path, token))

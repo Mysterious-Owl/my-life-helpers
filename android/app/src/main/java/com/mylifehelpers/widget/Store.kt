@@ -124,8 +124,54 @@ class Store private constructor(private val prefs: SharedPreferences) {
 
     /** False until the first sync, when no bills are known yet. */
     val hasBillData get() = prefs.contains("bills")
-    val config get() = json("config")
-    val bills get() = json("bills")
+    val config get() = json("config").also { applyActions(it, JSONObject(), billActions()) }
+    val bills get() = json("bills").also { applyActions(JSONObject(), it, billActions()) }
+
+    // --- "Paid" and "No bill" from a notification, waiting to be sent ---
+    //   bill:{id}      { paid, day, at }   day is the calendar day it is logged on
+    //   card:{cardId}  { skippedBill }     the statement date, or null to undo
+    private fun actionsKey(uid: String?) = "billActions:$uid"
+
+    @Synchronized
+    fun billActions(): Map<String, JSONObject> {
+        val actions = json(actionsKey(uid))
+        return actions.keys().asSequence().toList().associateWith { actions.getJSONObject(it) }
+    }
+
+    @Synchronized
+    fun addBillAction(key: String, action: JSONObject) {
+        prefs.edit().putString(actionsKey(uid), json(actionsKey(uid)).put(key, action).toString()).commit()
+    }
+
+    fun setPaid(billId: String, day: String, paid: Boolean) =
+        addBillAction("bill:$billId", JSONObject().put("paid", paid).put("day", day).put("at", AT.format(Instant.now())))
+
+    fun setSkippedBill(cardId: String, billDate: String?) =
+        addBillAction("card:$cardId", JSONObject().put("skippedBill", billDate ?: JSONObject.NULL))
+
+    /** Drops an action that was sent, unless a newer one replaced it, and keeps its effect until the next sync. */
+    @Synchronized
+    fun confirmBillAction(uid: String, key: String, sent: JSONObject) {
+        val actions = json(actionsKey(uid))
+        if (actions.optJSONObject(key)?.toString() != sent.toString()) return
+        actions.remove(key)
+        val edit = prefs.edit().putString(actionsKey(uid), actions.toString())
+        if (uid == this.uid && hasBillData) {
+            val config = json("config")
+            val bills = json("bills")
+            applyActions(config, bills, mapOf(key to sent))
+            edit.putString("config", config.toString()).putString("bills", bills.toString())
+        }
+        edit.commit()
+    }
+
+    private fun applyActions(config: JSONObject, bills: JSONObject, actions: Map<String, JSONObject>) {
+        for ((key, action) in actions) {
+            val id = key.substringAfter(':')
+            if (key.startsWith("bill:")) bills.optJSONObject(id)?.put("isPaid", action.optBoolean("paid"))
+            else config.optJSONObject("creditCards")?.optJSONObject(id)?.put("skippedBill", action.opt("skippedBill"))
+        }
+    }
 
     /** Series on the 8-button widget, null for an empty button. */
     fun quickButtons(): List<Series?> {
@@ -216,6 +262,10 @@ class Store private constructor(private val prefs: SharedPreferences) {
     var lastDailyCheck: String?
         get() = prefs.getString("lastDailyCheck", null)
         set(day) { prefs.edit().putString("lastDailyCheck", day).commit() }
+    /** Bills already reminded about before their due date, so that is heard once. */
+    var earlyReminders: Set<String>
+        get() = prefs.getStringSet("earlyReminders", null).orEmpty().toSet()
+        set(keys) { prefs.edit().putStringSet("earlyReminders", keys).commit() }
     var lastAlarm: String?
         get() = prefs.getString("lastAlarm", null)
         set(day) { prefs.edit().putString("lastAlarm", day).commit() }
