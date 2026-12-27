@@ -370,7 +370,8 @@ dialog h2 { margin-bottom: 1rem; font-size: 1.5rem; }
 .toast .text-btn { color: inherit; text-decoration: underline; }
 
 /* Offline */
-.needs-online[inert] { opacity: 0.4; }
+.needs-online[inert] { opacity: 0.6; }
+.updating .needs-online[inert] { opacity: 1; } /* the saved copy, for the second until the server answers */
 .offline-note { padding-top: 0; }
 
 @media (max-width: 860px) {

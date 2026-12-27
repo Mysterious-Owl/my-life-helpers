@@ -130,7 +130,7 @@ const LAST_USER = 'last-user';
 function startSession(user) {
   currentUser = user;
   localStorage.setItem(LAST_USER, user.uid);
-  showSavedConfig();
+  showSaved();
   handleRoute();
   loadConfig();
   loadTransactions();
@@ -143,6 +143,7 @@ function endSession() {
   currentUser = null;
   localStorage.removeItem(LAST_USER);
   localStorage.removeItem(SAVED_CONFIG);
+  localStorage.removeItem(SAVED_MONEY);
   stopLogs();
 }
 
@@ -194,32 +195,63 @@ function notifyNative() {
 }
 
 // --- Configuration Logic ---
-// The log buttons and app links are kept on the device, so they show at once
-// and offline. Cards and people are not.
+// The last data seen is kept on the device, so every screen shows at once and
+// offline. Logging out removes it. Cards, bills and deals can be changed only
+// once the server has answered, so that nothing is paid twice from an old copy.
 const SAVED_CONFIG = 'saved-config';
+const SAVED_MONEY = 'saved-money';
+const awaited = new Set();
 
-function showSavedConfig() {
-  const saved = JSON.parse(localStorage.getItem(SAVED_CONFIG)) || {};
-  quickButtons = saved.quickButtons || null;
-  myApps = saved.apps || {};
+function readSaved(key) {
+  try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
+}
+
+function save(key, data) {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch (error) {
+    localStorage.removeItem(key); // better nothing than an old list
+    console.warn('Could not keep a copy on this device', error);
+  }
+}
+
+const saveMoney = () => save(SAVED_MONEY, { bills, deals });
+
+function arrived(what) {
+  awaited.delete(what);
+  updateOnlineState();
+}
+
+function takeConfig(data) {
+  creditCards = data.creditCards || {};
+  people = data.people || {};
+  reminders = { graceDays: 3, alarmTime: '18:00', ...data.reminders };
+  quickButtons = data.quickButtons || null;
+  myApps = data.apps || {};
   renderApps();
+  renderConfig();
+  renderHomeLog();
+  renderSelects();
+  renderCards();
+  renderDeals();
+}
+
+function showSaved() {
+  for (const what of ['config', 'bills', 'deals']) awaited.add(what);
+  const money = readSaved(SAVED_MONEY);
+  bills = money.bills || {};
+  deals = money.deals || {};
+  billsLoaded = Boolean(money.bills);
+  takeConfig(readSaved(SAVED_CONFIG));
+  updateOnlineState();
 }
 
 function loadConfig() {
   unsubscribe.push(onValue(userRef('config'), (snapshot) => {
     const data = snapshot.val() || {};
-    creditCards = data.creditCards || {};
-    people = data.people || {};
-    reminders = { graceDays: 3, alarmTime: '18:00', ...data.reminders };
-    quickButtons = data.quickButtons || null;
-    myApps = data.apps || {};
-    localStorage.setItem(SAVED_CONFIG, JSON.stringify({ quickButtons, apps: myApps }));
-    renderApps();
-    renderConfig();
-    renderHomeLog();
-    renderSelects();
-    renderCards();
-    renderDeals();
+    save(SAVED_CONFIG, data);
+    takeConfig(data);
+    arrived('config');
     notifyNative();
   }));
 }
@@ -690,6 +722,8 @@ function renderPending() {
   }
   drawBills($('home-pending'), rows);
 
+  renderStrip(days, soon);
+  $('home-pending-note').classList.toggle('hidden', billsLoaded);
   const total = addMoney(...due.map(({ bill }) => bill?.amount || 0));
   const noAmount = due.filter(({ bill }) => !bill).length;
   $('home-title').textContent = !billsLoaded ? 'Home'
@@ -722,8 +756,6 @@ function renderStrip(days, soon) {
 function renderHomeLog() {
   drawBills($('home-late'), late.map((bill) => billRow(bill, true)));
   const byId = new Map(logSeries);
-  renderStrip(days, soon);
-  $('home-pending-note').classList.toggle('hidden', billsLoaded);
   // The buttons chosen for the widget, or everything if none were chosen.
   const chosen = [...new Set(quickButtons || [])].filter((id) => byId.has(id));
   const ids = chosen.length ? chosen : [...byId.keys()];
@@ -1050,7 +1082,8 @@ document.addEventListener('visibilitychange', () => {
 function updateOnlineState() {
   const offline = !navigator.onLine;
   document.querySelectorAll('.offline-note').forEach(el => el.classList.toggle('hidden', !offline));
-  document.querySelectorAll('.needs-online').forEach(el => { el.inert = offline; });
+  document.querySelectorAll('.needs-online').forEach(el => { el.inert = offline || awaited.size > 0; });
+  document.body.classList.toggle('updating', !offline);
 }
 window.addEventListener('online', updateOnlineState);
 window.addEventListener('offline', updateOnlineState);

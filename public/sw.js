@@ -1,12 +1,13 @@
-// Lets the app open without internet. Our own files are network-first, so a
-// deploy shows up on the next load; the cache is only used when offline or slow.
-const CACHE = 'shell-v3';
-const NETWORK_TIMEOUT_MS = 3000;
+// Opens the app from the copy on the device, so it never waits for the internet.
+// After each start all files are checked together, and new ones are used from the
+// next start on.
+const CACHE = 'shell-v6';
+const CHECK_AFTER_MS = 4000; // once the page has loaded its own files and data
 
 // Keep the version in step with the imports in app.js and logs.js.
 const FIREBASE = 'https://www.gstatic.com/firebasejs/10.12.0';
 const SHELL = [
-  '/index.html', '/style.css', '/app.js', '/logs.js', '/log-store.js', '/bills.js', '/manifest.webmanifest',
+  '/index.html', '/style.css', '/app.js', '/logs.js', '/log-store.js', '/bills.js', '/deals.js', '/week.js', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/icon-water-192.png',
   `${FIREBASE}/firebase-app.js`, `${FIREBASE}/firebase-auth.js`, `${FIREBASE}/firebase-database.js`
 ];
@@ -38,7 +39,8 @@ self.addEventListener('fetch', (event) => {
   } else if (url.origin === self.location.origin && !url.pathname.startsWith('/__/')) {
     // Every route is served by index.html (see the rewrite in firebase.json).
     const target = request.mode === 'navigate' ? '/index.html' : request.url;
-    event.respondWith(networkFirst(target));
+    event.respondWith(cacheFirst(target));
+    if (request.mode === 'navigate') event.waitUntil(checkForNewFiles());
   }
 });
 
@@ -53,11 +55,16 @@ async function cacheFirst(request) {
   return (await cache.match(request)) || fetchAndStore(cache, request);
 }
 
-async function networkFirst(url) {
-  const cache = await caches.open(CACHE);
-  const network = fetchAndStore(cache, url, { cache: 'no-cache' });
-  const cached = await cache.match(url);
-  if (!cached) return network;
-  const timeout = new Promise((resolve) => setTimeout(resolve, NETWORK_TIMEOUT_MS, cached));
-  return Promise.race([network.catch(() => cached), timeout]);
+// All files or none: a mix of old and new ones might not work together.
+let checking = null;
+function checkForNewFiles() {
+  checking ||= (async () => {
+    await new Promise((resolve) => setTimeout(resolve, CHECK_AFTER_MS));
+    const own = SHELL.filter((url) => url.startsWith('/'));
+    const files = await Promise.all(own.map((url) => fetch(url, { cache: 'no-cache' })));
+    if (!files.every((file) => file.ok)) return;
+    const cache = await caches.open(CACHE);
+    await Promise.all(own.map((url, i) => cache.put(url, files[i])));
+  })().catch(() => {}).finally(() => { checking = null; }); // offline: next time
+  return checking;
 }
