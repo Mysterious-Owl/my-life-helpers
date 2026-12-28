@@ -53,6 +53,8 @@ class MainActivity : Activity() {
         web.webViewClient = Client()
         web.addJavascriptInterface(Bridge(), "LifeHelpers")
         findViewById<View>(R.id.retry).setOnClickListener { web.reload() }
+        Updates.onChange = { web.evaluateJavascript("window.dispatchEvent(new Event('app-update'))", null) }
+        Updates.checkDaily(this)
         open(intent)
     }
 
@@ -71,6 +73,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Updates.onChange = null
         web.destroy()
         super.onDestroy()
     }
@@ -134,6 +137,14 @@ class MainActivity : Activity() {
                 Reminders.update(this@MainActivity)
             }
         }
+
+        /** One line about a newer version of this app. */
+        @JavascriptInterface
+        fun updateStatus(): String = Updates.status(this@MainActivity)
+
+        /** Looks for a newer version, or installs the one that was found. */
+        @JavascriptInterface
+        fun tapUpdate() = Updates.tap(this@MainActivity)
 
         /** Apps with a launcher icon, by name: [{name, package}] */
         @JavascriptInterface

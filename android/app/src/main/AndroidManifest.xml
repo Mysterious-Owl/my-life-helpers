@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets the app install its own updates, after Android has asked -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Lets a waiting sync and bill reminders survive a restart -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -90,5 +92,6 @@
             android:name=".SyncJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
     </application>
 </manifest>

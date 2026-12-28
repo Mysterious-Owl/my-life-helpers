@@ -1083,6 +1083,16 @@ function updateOnlineState() {
   const offline = !navigator.onLine;
   document.querySelectorAll('.offline-note').forEach(el => el.classList.toggle('hidden', !offline));
   document.querySelectorAll('.needs-online').forEach(el => { el.inert = offline || awaited.size > 0; });
+// --- Updates of the Android app (the website updates itself) ---
+if (typeof native?.updateStatus === 'function') {
+  const row = $('menu-update');
+  const draw = () => { row.querySelector('small').textContent = native.updateStatus(); };
+  row.classList.remove('hidden');
+  row.firstElementChild.addEventListener('click', () => { native.tapUpdate(); draw(); });
+  window.addEventListener('app-update', draw);
+  draw();
+}
+
   document.body.classList.toggle('updating', !offline);
 }
 window.addEventListener('online', updateOnlineState);
