@@ -62,7 +62,8 @@ class MainActivity : Activity() {
         if (intent.hasExtra(EXTRA_PATH)) open(intent)
     }
 
-    private fun open(intent: Intent) = web.loadUrl(BuildConfig.WEB_URL + (intent.getStringExtra(EXTRA_PATH) ?: "/home"))
+    /** Other apps can send a path too. Without the slash, "@evil.example" would turn our address into theirs. */
+    private fun open(intent: Intent) = web.loadUrl(BuildConfig.WEB_URL + (intent.getStringExtra(EXTRA_PATH)?.takeIf { it.startsWith("/") } ?: "/home"))
 
     override fun onStop() {
         super.onStop()
