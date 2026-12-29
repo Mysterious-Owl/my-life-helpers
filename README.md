@@ -6,24 +6,28 @@ A suite of lightweight, frontend-only web applications powered by Firebase.
 
 A simple tool to track credit card bills and personal debts. 
 - Add debts with a title, category, due date, amount, and remarks.
-- See a list of all your debts.
+- See what each person owes, open a person to see the single deals, settle them all or record a part payment.
 - View total debt amount grouped by category.
 - Built without any heavy frontend frameworks (Vanilla JS, HTML, CSS).
 - Only accessible by users created in the Firebase console.
 
 ## Second App: Calendar & Logging
 
-Switch on ready-made series (water, walk, coffee...) or create your own in Settings, log them with one tap on `/calendar`, and tap any day to see what happened.
+Switch on ready-made series (water, walk, coffee...) or create your own in Settings, log them with one tap on `/calendar`, and tap any day to see what happened. **This week** (`/week`) shows which goals you met and what is left today.
 
 **On your phone:** open the site in Chrome, then menu -> "Add to Home screen" -> Install. Long-press the app icon and drag **Log Water** onto the home screen: each tap logs the first one-tap amount of the series named "Water". `/calendar?add=<series name in lowercase, spaces as dashes>` does the same for any series.
 
 **Offline:** after the first online visit the app opens without internet. Logs are saved on the device and sync when the app is next open with a connection. Finance still needs internet.
 
-**Android app:** `android/` (Android 12+) shows the website's own screens and adds what a website cannot do: a single series widget, an 8-button widget, bill notifications and the bill alarm. Website changes reach it without a new install. Build it with `cd android && ./gradlew assembleRelease` (needs the Android SDK and JDK 17+); the APK is in `app/build/outputs/apk/release/`. It is signed with the debug key of the computer that builds it, so build updates on the same computer.
+**Android app:** `android/` (Android 12+) shows the website's own screens and adds what a website cannot do: a single series widget, an 8-button widget, bill notifications and the bill alarm. Website changes reach it without a new install. Download it from the [latest release](https://github.com/Mysterious-Owl/my-life-helpers/releases/latest), or build it with `cd android && ./gradlew assembleRelease` (needs the Android SDK and JDK 17+); the APK is in `app/build/outputs/apk/release/`. It is signed with the debug key of the computer that builds it, so build updates on the same computer. Your own build does not install over a downloaded one.
 
 **My apps:** the Apps tab opens your other apps and websites, chosen in Settings. Android apps open only from the Android app (2.3 or later); the website shows just the website links. A card can also have a bank app, which its unpaid bills then open.
 
-**Card bills:** each card has a bill day and a due day. A bill can be paid until the due date plus the grace days in Settings (3 by default). The rules are in `public/bills.js` and mirrored in `android/.../Bills.kt`; change both together.
+**Card bills:** each card has a bill day and a due day. A bill can be paid until the due date plus the grace days in Settings (3 by default). The rules are in `public/bills.js` and mirrored in `android/.../Bills.kt`; change both together. The Android app reminds you 2 days before the due date, on the day, and each morning a bill is late, with or without an amount.
+
+**Part payments:** an open deal's `amount` is what is still left. Each part payment is a settled deal with `partOf` set to the open one (see `public/deals.js`).
+
+**Tests:** `node --test tests/*.mjs` for the website, `./gradlew testReleaseUnitTest` in `android/` for the app.
 
 Logs live under `users/{uid}/logs` and are covered by the existing database rules.
 
