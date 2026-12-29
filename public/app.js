@@ -638,6 +638,30 @@ function billRow(due, short = false) {
   return li;
 }
 
+function shortBill({ bill, card, cardId, dueDate }, urgent) {
+  const label = escapeHtml(cardLabel(card));
+  // The bank only where the name alone could mean two cards
+  const twin = Object.values(creditCards).filter(({ name }) => name === card.name).length > 1;
+  const text = `
+    <span class="item-main">
+      <span class="item-name">${escapeHtml(twin ? cardLabel(card) : card.name)}</span>
+      <span class="item-subtext ${urgent ? 'urgent-text' : ''}">${dueDay(dueDate)}</span>
+    </span>`;
+  return paidButton(`Mark ${cardLabel(card)} bill paid`) + (bill
+    ? `<button type="button" class="deal-btn bill-edit" title="Edit">${text}<span class="item-amount">${shortINR(bill.amount)}</span></button>`
+    : `${text}
+      <input type="number" class="amount-input" data-card="${escapeHtml(cardId)}" min="0" step="0.01" inputmode="decimal" enterkeyhint="done" placeholder="₹ Amount" aria-label="${label} bill amount">
+      <button type="button" class="no-bill" title="No bill" aria-label="No ${label} bill this time"><svg class="icon"><use href="#i-none"/></svg></button>`);
+}
+
+// "Due tomorrow", or "Sat 2 Jan"
+function dueDay(dueDate) {
+  const days = daysBetween(dayKey(new Date()), dueDate);
+  if (days < 1) return dueStatus(dueDate);
+  return days === 1 ? 'Due tomorrow'
+    : new Date(`${dueDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+}
+
 // Redraws a list of bills without losing an amount that is being typed.
 let redrawing = false;
 function drawBills(list, rows) {
@@ -670,30 +694,6 @@ function renderCards() {
   const due = allDue();
   const noAmount = due.filter(({ bill }) => !bill).length;
   drawBills($('cc-list'), due.map(billRow));
-function shortBill({ bill, card, cardId, dueDate }, urgent) {
-  const label = escapeHtml(cardLabel(card));
-  // The bank only where the name alone could mean two cards
-  const twin = Object.values(creditCards).filter(({ name }) => name === card.name).length > 1;
-  const text = `
-    <span class="item-main">
-      <span class="item-name">${escapeHtml(twin ? cardLabel(card) : card.name)}</span>
-      <span class="item-subtext ${urgent ? 'urgent-text' : ''}">${dueDay(dueDate)}</span>
-    </span>`;
-  return paidButton(`Mark ${cardLabel(card)} bill paid`) + (bill
-    ? `<button type="button" class="deal-btn bill-edit" title="Edit">${text}<span class="item-amount">${shortINR(bill.amount)}</span></button>`
-    : `${text}
-      <input type="number" class="amount-input" data-card="${escapeHtml(cardId)}" min="0" step="0.01" inputmode="decimal" enterkeyhint="done" placeholder="₹ Amount" aria-label="${label} bill amount">
-      <button type="button" class="no-bill" title="No bill" aria-label="No ${label} bill this time"><svg class="icon"><use href="#i-none"/></svg></button>`);
-}
-
-// "Due tomorrow", or "Sat 2 Jan"
-function dueDay(dueDate) {
-  const days = daysBetween(dayKey(new Date()), dueDate);
-  if (days < 1) return dueStatus(dueDate);
-  return days === 1 ? 'Due tomorrow'
-    : new Date(`${dueDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
-}
-
   $('cc-total-amount').textContent = formatINR(due.reduce((sum, { bill }) => sum + (bill?.amount || 0), 0));
   $('cc-total-label').textContent = `to pay${noAmount ? `, plus ${noAmount} without amount` : ''}`;
   $('cc-empty-state').classList.toggle('hidden', due.length > 0);
@@ -720,10 +720,11 @@ function renderPending() {
     const net = netOf(open);
     rows.push(linkRow(`<b>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</b> <span class="item-subtext">${net < 0 ? 'you owe' : 'owed'} ${shortINR(Math.abs(net))} net</span>`, '/people'));
   }
+  drawBills($('home-late'), late.map((bill) => billRow(bill, true)));
   drawBills($('home-pending'), rows);
-
   renderStrip(days, soon);
   $('home-pending-note').classList.toggle('hidden', billsLoaded);
+
   const total = addMoney(...due.map(({ bill }) => bill?.amount || 0));
   const noAmount = due.filter(({ bill }) => !bill).length;
   $('home-title').textContent = !billsLoaded ? 'Home'
@@ -754,7 +755,6 @@ function renderStrip(days, soon) {
 }
 
 function renderHomeLog() {
-  drawBills($('home-late'), late.map((bill) => billRow(bill, true)));
   const byId = new Map(logSeries);
   // The buttons chosen for the widget, or everything if none were chosen.
   const chosen = [...new Set(quickButtons || [])].filter((id) => byId.has(id));
@@ -824,6 +824,12 @@ $('add-deal-form').addEventListener('submit', async (e) => {
     personId, type, amount, remarks, dateAdded: new Date().toISOString(), isPaid: false
   });
 });
+
+const personName = (id) => (people[id] || { name: 'Unknown Person' }).name;
+const signedINR = (amount) => `${amount < 0 ? '−' : '+'}${shortINR(Math.abs(amount))}`;
+const amountClass = (amount) => (amount < 0 ? 'taken-amount' : amount > 0 ? 'given-amount' : '');
+const paidBackTitle = (name, deal) => (deal.type === 'given' ? `${name} paid you back` : `Paid back ${name}`);
+const openPeople = new Set(); // whose deals are shown
 
 function renderDeals() {
   const groups = groupDeals(deals);
@@ -935,44 +941,6 @@ function askPayment({ personId, net }) {
   dialog.showModal();
 }
 
-  const [kind, id] = payment.split('/');
-  // Without an amount there was no bill before it was paid, so remove it again.
-  if (kind === 'creditCards' && bills[id]?.amount === 0) undone = { [`transactions/${payment}`]: null };
-  // A part payment goes back into the deal it came from.
-  if (part) {
-    undone = {
-      [`transactions/${payment}`]: null,
-      [`transactions/${kind}/${part}/amount`]: addMoney(deals[part].amount, deals[id].amount)
-    };
-  }
-  return { ...undone, [`logs/entries/${day}/paid-${id}`]: null };
-}
-
-// The open deal that a part payment belongs to, if it is still open.
-function openPartOf(id) {
-  const parent = deals[id]?.partOf;
-  return parent && deals[parent] && !deals[parent].isPaid ? parent : null;
-}
-
-// --- Edit or delete a bill or deal ---
-// paidDay is the calendar day it was logged on, for one that is already paid.
-function editTransaction(kind, id, title, paidDay) {
-  const isBill = kind === 'creditCards';
-  const txn = (isBill ? bills : deals)[id];
-  if (!navigator.onLine) return showToast('Go online to change a payment.');
-  if (!txn) return showToast('Still loading. Try again in a moment.');
-
-  const txnPath = `transactions/${kind}/${id}`;
-  const entryPath = paidDay && `logs/entries/${paidDay}/paid-${id}`;
-  const askDue = isBill && !paidDay;
-  const due = askDue ? billDates(txn, creditCards[txn.cardId] || { dueDay: 31 }).dueDate : '';
-  $('edit-title').textContent = title;
-  $('edit-amount').value = txn.amount || '';
-  $('edit-due-group').classList.toggle('hidden', !askDue);
-  $('edit-due').required = askDue;
-  $('edit-due').value = due;
-  $('edit-unpaid').classList.toggle('hidden', !paidDay);
-  $('edit-delete').textContent = isBill ? 'Delete bill' : 'Delete deal';
 function loadTransactions() {
   unsubscribe.push(
     onValue(userRef('transactions/creditCards'), (snapshot) => {
@@ -1023,6 +991,54 @@ function markExpectedPaid({ cardId, billDate, dueDate }, title, amount) {
 const markUnpaid = (payment, day) => update(userRef(''), unpaidChanges(payment, day));
 
 function unpaidChanges(payment, day) {
+  const [kind, id] = payment.split('/');
+  const part = kind === 'personalDeals' && openPartOf(id);
+  let undone = { [`transactions/${payment}/isPaid`]: false, [`transactions/${payment}/datePaid`]: null };
+  // Without an amount there was no bill before it was paid, so remove it again.
+  if (kind === 'creditCards' && bills[id]?.amount === 0) undone = { [`transactions/${payment}`]: null };
+  // A part payment goes back into the deal it came from.
+  if (part) {
+    undone = {
+      [`transactions/${payment}`]: null,
+      [`transactions/${kind}/${part}/amount`]: addMoney(deals[part].amount, deals[id].amount)
+    };
+  }
+  return { ...undone, [`logs/entries/${day}/paid-${id}`]: null };
+}
+
+// The open deal that a part payment belongs to, if it is still open.
+function openPartOf(id) {
+  const parent = deals[id]?.partOf;
+  return parent && deals[parent] && !deals[parent].isPaid ? parent : null;
+}
+
+// --- Edit or delete a bill or deal ---
+// paidDay is the calendar day it was logged on, for one that is already paid.
+function editTransaction(kind, id, title, paidDay) {
+  const isBill = kind === 'creditCards';
+  const txn = (isBill ? bills : deals)[id];
+  if (!navigator.onLine) return showToast('Go online to change a payment.');
+  if (!txn) return showToast('Still loading. Try again in a moment.');
+
+  const txnPath = `transactions/${kind}/${id}`;
+  const entryPath = paidDay && `logs/entries/${paidDay}/paid-${id}`;
+  const askDue = isBill && !paidDay;
+  const due = askDue ? billDates(txn, creditCards[txn.cardId] || { dueDay: 31 }).dueDate : '';
+  $('edit-title').textContent = title;
+  $('edit-amount').value = txn.amount || '';
+  $('edit-due-group').classList.toggle('hidden', !askDue);
+  $('edit-due').required = askDue;
+  $('edit-due').value = due;
+  $('edit-unpaid').classList.toggle('hidden', !paidDay);
+  $('edit-paid').classList.toggle('hidden', isBill || Boolean(paidDay)); // bills have a tick in their row
+  $('edit-delete').textContent = isBill ? 'Delete bill' : 'Delete deal';
+  // A part payment is taken back with "Mark as not paid", so nothing owed gets lost.
+  const parent = isBill ? null : openPartOf(id);
+  $('edit-delete').classList.toggle('hidden', Boolean(parent));
+  const hasParts = !isBill && !paidDay && originalAmount(deals, id) !== txn.amount;
+  $('edit-amount-label').textContent = hasParts ? 'Amount left (₹)' : 'Amount (₹)';
+  if (parent) $('edit-amount').max = addMoney(txn.amount, deals[parent].amount, -0.01);
+  else $('edit-amount').removeAttribute('max');
 
   const dialog = $('edit-dialog');
   dialog.returnValue = '';
@@ -1030,18 +1046,10 @@ function unpaidChanges(payment, day) {
     if (dialog.returnValue === 'unpaid') {
       markUnpaid(`${kind}/${id}`, paidDay);
       showToast(`${title} is not paid`);
+    } else if (dialog.returnValue === 'paid') {
+      markPaid(kind, id, txn, paidBackTitle(personName(txn.personId), txn));
     } else if (dialog.returnValue === 'delete') {
       const entry = paidDay && {
-function paidChanges(kind, id, txn, title, now, isNew = false) {
-  const txnPath = `transactions/${kind}/${id}`;
-  return {
-    ...(isNew
-      ? { [txnPath]: { ...txn, isPaid: true, datePaid: now.toISOString() } }
-      : { [`${txnPath}/isPaid`]: true, [`${txnPath}/datePaid`]: now.toISOString() }),
-    [`logs/entries/${dayKey(now)}/paid-${id}`]: { payment: `${kind}/${id}`, title, amount: txn.amount, at: now.toISOString() }
-  };
-}
-
         payment: `${kind}/${id}`, title, amount: txn.amount, at: txn.datePaid || new Date(`${paidDay}T12:00:00`).toISOString()
       };
       update(userRef(''), { [txnPath]: null, ...(entry && { [entryPath]: null }) });
@@ -1050,9 +1058,8 @@ function paidChanges(kind, id, txn, title, now, isNew = false) {
       const amount = parseFloat($('edit-amount').value);
       const changes = { [`${txnPath}/amount`]: amount };
       if (paidDay) changes[`${entryPath}/amount`] = amount;
+      if (parent) changes[`transactions/${kind}/${parent}/amount`] = addMoney(deals[parent].amount, txn.amount, -amount);
       if (askDue && $('edit-due').value !== due) changes[`${txnPath}/dueDate`] = $('edit-due').value;
-  const part = kind === 'personalDeals' && openPartOf(id);
-  let undone = { [`transactions/${payment}/isPaid`]: false, [`transactions/${payment}/datePaid`]: null };
       update(userRef(''), changes);
       showToast(`${title} saved`);
     }
@@ -1076,13 +1083,6 @@ document.addEventListener('visibilitychange', () => {
   installedApps = null;
 });
 
-// --- Offline ---
-// Lock the finance data rather than accept a bill that would be lost, or one based
-// on an old copy. Calendar logging still works.
-function updateOnlineState() {
-  const offline = !navigator.onLine;
-  document.querySelectorAll('.offline-note').forEach(el => el.classList.toggle('hidden', !offline));
-  document.querySelectorAll('.needs-online').forEach(el => { el.inert = offline || awaited.size > 0; });
 // --- Updates of the Android app (the website updates itself) ---
 if (typeof native?.updateStatus === 'function') {
   const row = $('menu-update');
@@ -1093,12 +1093,17 @@ if (typeof native?.updateStatus === 'function') {
   draw();
 }
 
+// --- Offline ---
+// Lock the finance data rather than accept a bill that would be lost, or one based
+// on an old copy. Calendar logging still works.
+function updateOnlineState() {
+  const offline = !navigator.onLine;
+  document.querySelectorAll('.offline-note').forEach(el => el.classList.toggle('hidden', !offline));
+  document.querySelectorAll('.needs-online').forEach(el => { el.inert = offline || awaited.size > 0; });
   document.body.classList.toggle('updating', !offline);
 }
 window.addEventListener('online', updateOnlineState);
 window.addEventListener('offline', updateOnlineState);
-    } else if (dialog.returnValue === 'paid') {
-      markPaid(kind, id, txn, paidBackTitle(personName(txn.personId), txn));
 updateOnlineState();
 
 if ('serviceWorker' in navigator) {
@@ -1124,6 +1129,11 @@ function formatINR(amount) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount);
 }
 
+// Without ".00", for titles and other tight places
+function shortINR(amount) {
+  return formatINR(amount).replace(/\.00$/, '');
+}
+
 function escapeHtml(unsafe) {
   if (!unsafe) return '';
   return unsafe
@@ -1134,8 +1144,3 @@ function escapeHtml(unsafe) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
-// Without ".00", for titles and other tight places
-function shortINR(amount) {
-  return formatINR(amount).replace(/\.00$/, '');
-}
-
