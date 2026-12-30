@@ -24,6 +24,10 @@ object Widgets {
 
     private const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
+    fun any(context: Context) = AppWidgetManager.getInstance(context).run {
+        listOf(LogWidget::class.java, QuickWidget::class.java).any { getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+    }
+
     fun renderAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val single = manager.getAppWidgetIds(ComponentName(context, LogWidget::class.java))

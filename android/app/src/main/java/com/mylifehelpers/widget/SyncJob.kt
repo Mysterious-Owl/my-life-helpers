@@ -105,10 +105,28 @@ class SyncJob : JobService() {
     override fun onStopJob(params: JobParameters) = true
 
     companion object {
+        private const val NOW = 1
+        private const val REGULAR = 2
+
+        /**
+         * Keeps the widgets up to date with what is logged elsewhere, while there are any. Unlike a widget's own
+         * update period this never wakes the phone: Android runs it when the phone is awake anyway.
+         */
+        fun keepUp(context: Context) {
+            val scheduler = context.getSystemService(JobScheduler::class.java)
+            if (!Widgets.any(context)) return scheduler.cancel(REGULAR)
+            if (scheduler.getPendingJob(REGULAR) != null) return // setting it again would start its time over
+            scheduler.schedule(JobInfo.Builder(REGULAR, ComponentName(context, SyncJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+                .setPeriodic(30 * 60_000L)
+                .build())
+        }
+
         /** Runs as soon as there is a connection, even if the app is closed or the phone restarts. */
         fun schedule(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
-            fun job(expedited: Boolean) = JobInfo.Builder(1, ComponentName(context, SyncJob::class.java))
+            fun job(expedited: Boolean) = JobInfo.Builder(NOW, ComponentName(context, SyncJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
                 .setExpedited(expedited)

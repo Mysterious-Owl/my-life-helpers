@@ -37,7 +37,10 @@ class LogWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         Widgets.renderAll(context)
         SyncJob.schedule(context)
+        SyncJob.keepUp(context)
     }
+
+    override fun onDisabled(context: Context) = SyncJob.keepUp(context)
 
     override fun onDeleted(context: Context, ids: IntArray) = ids.forEach(Store.get(context)::removeWidget)
 

@@ -11,7 +11,10 @@ class QuickWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         Widgets.renderAll(context)
         SyncJob.schedule(context)
+        SyncJob.keepUp(context)
     }
+
+    override fun onDisabled(context: Context) = SyncJob.keepUp(context)
 
     companion object {
         fun render(context: Context): RemoteViews {
