@@ -1,4 +1,4 @@
-import { ref, push, set, onValue, query, orderByKey, startAt, endAt } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { ref, push, set, onValue, query, orderByKey, startAt, endAt } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
 import { readCache, writeCache, clearCache, enqueue, dequeue, queuedWrites } from "/log-store.js";
 import { dayKey, addDays } from "/bills.js";
 import { weekStart, weekDays, weekLabel, isMet, weekFacts, tapsFor } from "/week.js";
