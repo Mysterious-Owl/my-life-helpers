@@ -1,7 +1,22 @@
-// To-do rules, mirrored in the Android widget (TodoRows.kt). Keep the two in step.
-// A task: { title, notes, date, star, done, doneAt, at }. `date` is "YYYY-MM-DD", the rest is optional too.
+// To-do rules, mirrored in the Android widget (WidgetRows.kt). Keep the two in step.
+// A task: { title, notes, date, star, done, doneAt, at, list }. `date` is "YYYY-MM-DD", the rest is optional too.
 
 const text = (value) => value || '';
+
+// The list that is always there. Tasks without a list are on it, and so are those of a deleted list.
+export const MAIN = 'main';
+
+// [id, name] of every list: the main one, then the others as they were made. lists: { id: { name, at } }
+export function listNames(lists) {
+  const others = Object.entries(lists).filter(([id, list]) => id !== MAIN && list?.name)
+    .sort(([, a], [, b]) => text(a.at).localeCompare(text(b.at)));
+  return [[MAIN, lists[MAIN]?.name || 'To-do'], ...others.map(([id, { name }]) => [id, name])];
+}
+
+export const listOf = (task, lists) => (lists[task.list]?.name ? task.list : MAIN);
+
+export const tasksIn = (list, tasks, lists) =>
+  Object.fromEntries(Object.entries(tasks).filter(([, task]) => task && listOf(task, lists) === list));
 
 // Starred first, then by date with undated ones after, then the newest.
 function compare([, a], [, b]) {

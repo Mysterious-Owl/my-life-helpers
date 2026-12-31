@@ -52,10 +52,10 @@ class LogWidget : AppWidgetProvider() {
             return PendingIntent.getActivity(context, widgetId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        fun render(context: Context, widgetId: Int): RemoteViews {
+        fun render(context: Context, widgetId: Int, chosen: Series? = null): RemoteViews {
             val store = Store.get(context)
             val views = RemoteViews(context.packageName, R.layout.widget)
-            val series = store.series().find { it.id == store.widgetSeries(widgetId) }
+            val series = chosen ?: store.series().find { it.id == store.widgetSeries(widgetId) }
 
             if (series == null) {
                 views.setTextViewText(R.id.name, if (store.signedIn) "Tap to choose a series" else "Tap to log in")

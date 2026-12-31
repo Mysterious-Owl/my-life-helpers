@@ -3,7 +3,7 @@ import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, sig
 import { getDatabase, forceWebSockets, ref, push, onValue, remove, update, set } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
 import { startLogs, stopLogs, showToast, onSeriesChange, editSeries, colorOf, todayTotal, describeAmount, formatNumber, logToday, showToday, showWeek, hideWeek } from "/logs.js";
 import { dayKey, addDays, daysBetween, billDates, newBillDates, expectedBill, dueStrip, URGENT_DAYS } from "/bills.js";
-import { startTasks, stopTasks, onTasksChange, openTask } from "/todo.js";
+import { startTasks, stopTasks, onTasksChange, openTask, openList } from "/todo.js";
 import { describeOpen } from "/tasks.js";
 import { paise, addMoney, netOf, groupDeals, originalAmount, splitPayment } from "/deals.js";
 
@@ -52,9 +52,9 @@ let unsubscribe = [];
 const userRef = (path) => ref(db, `users/${currentUser.uid}/${path}`);
 
 // --- Routing ---
-const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/week': 'week', '/tasks': 'tasks', '/cards': 'cards', '/people': 'people', '/apps': 'apps', '/config': 'config' };
+const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/week': 'week', '/tasks': 'tasks', '/cards': 'cards', '/people': 'people', '/config': 'config' };
 
-const SETTINGS = ['series', 'buttons', 'cards', 'reminders', 'people', 'apps'];
+const SETTINGS = ['series', 'buttons', 'widgets', 'cards', 'reminders', 'people', 'apps'];
 
 function navigateTo(path) {
   window.history.pushState({ inApp: true }, "", path);
@@ -68,8 +68,9 @@ function handleRoute() {
   let section = path.startsWith('/config/') ? path.slice('/config/'.length) : null;
   if (signedIn && !SCREENS[path] && !SETTINGS.includes(section)) {
     // /debt-tracker is the old address of the cards page.
-    path = path === '/debt-tracker' ? '/cards' : section === null ? '/home' : '/config';
-    section = null;
+    // /apps was a page of its own before it moved to Settings.
+    path = path === '/debt-tracker' ? '/cards' : path === '/apps' ? '/config/apps' : section === null ? '/home' : '/config';
+    section = path === '/config/apps' ? 'apps' : null;
     window.history.replaceState({}, "", path);
   }
   document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
@@ -96,6 +97,7 @@ function handleRoute() {
   if (path === '/home') showToday();
   if (signedIn && path === '/week') showWeek();
   else hideWeek();
+  if (signedIn && section === 'widgets') renderWidgets();
   if (signedIn && (section === 'cards' || section === 'apps')) loadInstalledApps();
 }
 
@@ -118,6 +120,7 @@ const beforeOpen = {
   'app-dialog': () => loadInstalledApps(),
   'series-dialog': () => editSeries(null),
   'task-dialog': () => openTask(null),
+  'list-dialog': () => openList(null),
 };
 document.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', () => {
   btn.closest('dialog')?.close();
@@ -323,20 +326,6 @@ $('config-reminders-form').addEventListener('change', async () => {
   showToast('Reminders saved');
 });
 
-function configRow(html, actions) {
-  const li = document.createElement('li');
-  li.innerHTML = `<span>${html}</span><span class="row-actions"></span>`;
-  actions.forEach(([label, className, onClick]) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = className;
-    btn.textContent = label;
-    btn.addEventListener('click', onClick);
-    li.lastElementChild.append(btn);
-  });
-  return li;
-}
-
 function removeConfig(path) {
   if (!confirm('Remove this configuration? Active transactions will lose their name reference.')) return;
   remove(userRef(`config/${path}`));
@@ -408,46 +397,50 @@ function openApp(pkg, name) {
   if (!native.openApp(pkg)) showToast(`${name} is not on this phone`);
 }
 
+// Tapping a row opens the app or website.
+function appRow([id, app]) {
+  const opens = app.url || canOpenApps;
+  const li = document.createElement('li');
+  const open = document.createElement(app.url ? 'a' : 'button');
+  open.className = 'menu-row app-row';
+  const icon = app.url || !canOpenApps ? '' : appIcon(app.package);
+  const image = document.createElement(icon ? 'img' : 'span');
+  image.className = 'app-icon';
+  if (icon) Object.assign(image, { src: icon, alt: '' });
+  else {
+    image.textContent = [...app.name][0].toUpperCase();
+    image.setAttribute('aria-hidden', 'true');
+  }
+  const text = document.createElement('span');
+  text.className = 'item-main';
+  text.innerHTML = `<span class="item-name">${escapeHtml(app.name)}</span>`;
+  const note = app.url ? app.url.replace(/^https?:\/\/([^/]+).*/, '$1')
+    : !opens ? `Opens only from the Android app${native ? ', version 2.3 or later' : ''}`
+      : icon ? '' : 'Not on this phone';
+  if (note) text.innerHTML += `<span class="item-subtext">${escapeHtml(note)}</span>`;
+  open.append(image, text);
+  if (app.url) Object.assign(open, { href: app.url, target: '_blank', rel: 'noopener' });
+  else {
+    Object.assign(open, { type: 'button', disabled: !opens });
+    open.addEventListener('click', () => openApp(app.package, app.name));
+  }
+  const removeBtn = document.createElement('button');
+  Object.assign(removeBtn, { type: 'button', className: 'text-btn danger', textContent: 'Remove' });
+  removeBtn.setAttribute('aria-label', `Remove ${app.name}`);
+  removeBtn.addEventListener('click', () => {
+    if (!navigator.onLine) return showToast('Go online to remove an app.');
+    remove(userRef(`config/apps/${id}`));
+    showToast(`${app.name} removed`, () => set(userRef(`config/apps/${id}`), app));
+  });
+  li.append(open, removeBtn);
+  return li;
+}
+
 function renderApps() {
   const all = Object.entries(myApps);
-  const shown = all.filter(([, app]) => app.url || canOpenApps);
-  $('apps-grid').replaceChildren(...shown.map(([, app]) => {
-    const tile = document.createElement(app.url ? 'a' : 'button');
-    tile.className = 'app-btn';
-    const icon = app.url ? '' : appIcon(app.package);
-    const image = document.createElement(icon ? 'img' : 'span');
-    image.className = 'app-icon';
-    if (icon) Object.assign(image, { src: icon, alt: '' });
-    else {
-      image.textContent = [...app.name][0].toUpperCase();
-      image.setAttribute('aria-hidden', 'true');
-    }
-    const name = document.createElement('span');
-    name.className = 'app-name';
-    name.textContent = app.name;
-    tile.append(image, name);
-    if (app.url) {
-      Object.assign(tile, { href: app.url, target: '_blank', rel: 'noopener' });
-    } else {
-      tile.type = 'button';
-      tile.classList.toggle('missing', !icon);
-      tile.addEventListener('click', () => openApp(app.package, app.name));
-    }
-    return tile;
-  }));
+  $('config-app-list').replaceChildren(...all.map(appRow));
   $('apps-empty').classList.toggle('hidden', all.length > 0);
-  const hidden = all.length - shown.length;
-  $('apps-hidden-note').classList.toggle('hidden', hidden === 0);
-  $('apps-hidden-note').textContent = `${hidden} more ${hidden === 1 ? 'opens' : 'open'} only from the My Life Helpers Android app${native ? ', version 2.3 or later' : ''}.`;
-
   $('menu-apps').textContent = all.length;
-  $('config-app-list').replaceChildren(...all.map(([id, app]) => configRow(
-    `<strong>${escapeHtml(app.name)}</strong><br><span class="item-subtext">${escapeHtml(app.url || 'Android app')}</span>`,
-    [['Remove', 'text-btn danger', () => {
-      remove(userRef(`config/apps/${id}`));
-      showToast(`${app.name} removed`, () => set(userRef(`config/apps/${id}`), app));
-    }]]
-  )));
 }
 
 let installedApps = null;
@@ -506,7 +499,7 @@ function renderQuickButtons() {
     if (select.selectedIndex < 0) select.value = '';
     select.addEventListener('change', () => {
       const values = [...$('quick-buttons').children].map((el) => el.value);
-      set(userRef('config/quickButtons'), values).then(() => showToast('Widget buttons saved'));
+      set(userRef('config/quickButtons'), values).then(() => showToast('Log buttons saved'));
     });
     return select;
   }));
@@ -525,15 +518,32 @@ onTasksChange((open) => {
   renderPending();
 });
 
-if (native) {
-  $('add-widgets').classList.remove('hidden');
-  $('add-quick-widget').addEventListener('click', () => native.addWidget('quick'));
-  // Versions before 2.6 do not have this one.
-  $('add-todo-widget').classList.toggle('hidden', typeof native.tasks !== 'function');
-  $('add-todo-widget').addEventListener('click', () => native.addWidget('todo'));
-  $('add-single-widget').addEventListener('click', () => native.addWidget('single'));
-} else {
-  $('get-app-note').classList.remove('hidden');
+// --- Widgets (Android) ---
+const WIDGETS = [
+  ['bills', 'Card bills', 'Late, grace period and due. Tap a circle when a bill is paid.'],
+  ['todo', 'To-do', 'Add to-dos and tick them off.'],
+  ['quick', '8 log buttons', 'One tap logs. Choose them in Log buttons.'],
+  ['single', 'One thing to log', 'For water or anything else, with its goal.'],
+];
+$('get-app-note').classList.toggle('hidden', Boolean(native));
+
+// The pictures are the real widgets, drawn by the app with what they show now.
+function renderWidgets() {
+  if (!native) return;
+  // Versions before 2.7 know only the two for logging, and have no pictures.
+  const previews = typeof native.widgetPreview === 'function';
+  $('widget-list').replaceChildren(...WIDGETS.filter(([kind]) => previews || kind === 'quick' || kind === 'single').map(([kind, name, hint]) => {
+    const li = document.createElement('li');
+    li.innerHTML = `
+      <div class="widget-head">
+        <div class="item-main"><h2>${name}</h2><p class="item-subtext">${hint}</p></div>
+        <button type="button" class="btn primary-btn" aria-label="Add ${name} widget">Add</button>
+      </div>`;
+    li.querySelector('button').addEventListener('click', () => native.addWidget(kind));
+    const picture = previews && native.widgetPreview(kind);
+    if (picture) li.append(Object.assign(document.createElement('img'), { src: picture, alt: `${name} widget`, className: `widget-${kind}` }));
+    return li;
+  }));
 }
 
 function renderSelects() {
@@ -709,7 +719,7 @@ function skipBill({ cardId, card, billDate }) {
 function renderCards() {
   const due = allDue();
   const noAmount = due.filter(({ bill }) => !bill).length;
-  drawBills($('cc-list'), due.map(billRow));
+  drawBills($('cc-list'), due.map((bill) => billRow(bill)));
   $('cc-total-amount').textContent = formatINR(due.reduce((sum, { bill }) => sum + (bill?.amount || 0), 0));
   $('cc-total-label').textContent = `to pay${noAmount ? `, plus ${noAmount} without amount` : ''}`;
   $('cc-empty-state').classList.toggle('hidden', due.length > 0);

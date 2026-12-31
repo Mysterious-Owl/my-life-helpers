@@ -259,20 +259,19 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .log-name { font-weight: 700; overflow-wrap: anywhere; }
 .log-total { font-size: 0.75rem; }
 
+/* Widgets */
+.widget-list { display: grid; gap: 2rem; }
+.widget-head { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
+.widget-list img { display: block; width: 100%; max-width: 340px; margin: 0 auto; border-radius: 24px; box-shadow: 0 0 0 1px var(--line); }
+.widget-list .widget-single { max-width: 250px; }
+
 /* My apps */
-.apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.75rem; }
-.app-btn {
-  display: flex; flex-direction: column; align-items: center; gap: 0.625rem; padding: 1rem 0.5rem;
-  border: 0; background: none; color: var(--ink);
-  font: inherit; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer;
-  transition: transform 0.1s;
-}
-.app-btn:active { transform: scale(0.96); }
-.app-btn.missing { opacity: 0.5; }
-.app-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 16px; font-size: 1.5rem; font-weight: 700; }
-span.app-icon { background: var(--primary); color: var(--on-primary); }
-.app-name { max-width: 100%; overflow-wrap: anywhere; }
-#apps-hidden-note { margin: 1rem 0 0; }
+.app-row { min-height: 60px; }
+.app-row .item-main > span { display: block; }
+.app-row .item-subtext { font-weight: 500; font-size: 0.875rem; }
+.app-row:disabled { cursor: default; }
+.app-row .app-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; font-size: 1.125rem; font-weight: 700; }
+.app-row > span.app-icon { flex: none; background: var(--primary); color: var(--on-primary); }
 form + form { margin-top: 1.5rem; }
 #home-pending-note { padding: 0.75rem 0 0; }
 dialog {
@@ -366,6 +365,19 @@ dialog h2 { margin-bottom: 1rem; font-size: 1.5rem; }
 }
 
 /* To-do */
+#task-list-name { overflow-wrap: anywhere; }
+#list-edit { margin-left: -0.5rem; color: var(--muted); }
+.list-tabs { display: flex; gap: 0.5rem; margin: 0 -1rem 0.75rem; padding: 0 1rem; overflow-x: auto; scrollbar-width: none; }
+.list-tab {
+  display: flex; align-items: center; gap: 0.5rem; flex: none; min-height: 44px; padding: 0 1rem; border: 0; border-radius: 22px;
+  background: var(--panel); color: var(--ink); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.list-tab span { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.list-tab small { color: var(--muted); font-size: 0.875rem; }
+.list-tab[aria-current] { background: var(--ink); color: var(--bg); }
+.list-tab[aria-current] small { color: inherit; opacity: 0.75; }
+.list-tab.new { gap: 0.25rem; padding: 0 0.75rem; background: none; color: var(--primary); }
+.list-tab.new .icon { width: 18px; height: 18px; }
 .rows > .task { min-height: 60px; }
 .task .paid-btn { width: 40px; height: 40px; }
 .task .deal-btn { min-height: 59px; padding: 0.375rem 0; }

@@ -59,7 +59,7 @@ class Store private constructor(private val prefs: SharedPreferences) {
     companion object {
         private val AT: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).withZone(ZoneOffset.UTC)
-        private val SERVER_KEYS = listOf("series", "entries", "undo", "config", "bills", "tasks")
+        private val SERVER_KEYS = listOf("series", "entries", "undo", "config", "bills", "tasks", "taskLists")
         private var instance: Store? = null
 
         @Synchronized
@@ -107,12 +107,12 @@ class Store private constructor(private val prefs: SharedPreferences) {
 
     // --- Server copy ---
     @Synchronized
-    fun saveServerData(uid: String, series: JSONObject, day: String, entries: JSONObject, config: JSONObject, bills: JSONObject, tasks: JSONObject) {
+    fun saveServerData(uid: String, series: JSONObject, day: String, entries: JSONObject, config: JSONObject, bills: JSONObject, tasks: JSONObject, taskLists: JSONObject) {
         if (!signedIn || uid != this.uid) return
         prefs.edit().putString("series", series.toString())
             .putString("entriesDay", day).putString("entries", entries.toString())
             .putString("config", config.toString()).putString("bills", bills.toString())
-            .putString("tasks", tasks.toString()).commit()
+            .putString("tasks", tasks.toString()).putString("taskLists", taskLists.toString()).commit()
     }
 
     /** What the app's own screen shows right now, so widgets need not wait for a sync. */
@@ -122,6 +122,13 @@ class Store private constructor(private val prefs: SharedPreferences) {
         prefs.edit().putString("series", series.toString())
             .putString("entriesDay", day).putString("entries", entries.toString()).commit()
     }
+
+    @Synchronized
+    fun saveTaskLists(lists: JSONObject) {
+        if (signedIn) prefs.edit().putString("taskLists", lists.toString()).commit()
+    }
+
+    val taskLists get() = json("taskLists")
 
     @Synchronized
     fun saveTasks(tasks: JSONObject) {
@@ -138,7 +145,7 @@ class Store private constructor(private val prefs: SharedPreferences) {
             Actions.apply(JSONObject(), JSONObject(), it, actions())
         }
 
-    // --- What was tapped in a notification or on the bills and to-do widget, waiting to be sent (see Actions) ---
+    // --- What was tapped in a notification or on a widget, waiting to be sent (see Actions) ---
     private fun actionsKey(uid: String?) = "billActions:$uid"
 
     @Synchronized
@@ -167,8 +174,8 @@ class Store private constructor(private val prefs: SharedPreferences) {
         addAction("task:$taskId", JSONObject().put("done", done).put("at", AT.format(Instant.now())))
 
     @Synchronized
-    fun addTask(title: String, date: String?) {
-        val task = JSONObject().put("title", title).put("date", date).put("at", AT.format(Instant.now()))
+    fun addTask(title: String, date: String?, list: String?) {
+        val task = JSONObject().put("title", title).put("date", date).put("list", list).put("at", AT.format(Instant.now()))
         prefs.edit().putString(queueKey, json(queueKey).put("tasks/${UUID.randomUUID()}", task).toString()).commit()
     }
 
@@ -292,8 +299,15 @@ class Store private constructor(private val prefs: SharedPreferences) {
         get() = prefs.getString("lastAlarm", null)
         set(day) { prefs.edit().putString("lastAlarm", day).commit() }
 
+    /** Whether a widget lists what was done today. Folded again the next day. */
+    fun showDone(widget: String) = prefs.getString("showDone:$widget", null) == today()
+    fun setShowDone(widget: String, show: Boolean) { prefs.edit().putString("showDone:$widget", if (show) today() else null).commit() }
+
     // --- Which series each widget shows ---
     fun widgetSeries(widgetId: Int): String? = prefs.getString("widget:$widgetId", null)
     fun setWidgetSeries(widgetId: Int, seriesId: String) { prefs.edit().putString("widget:$widgetId", seriesId).commit() }
-    fun removeWidget(widgetId: Int) { prefs.edit().remove("widget:$widgetId").commit() }
+    /** The to-do list a widget shows, null for all. */
+    fun widgetList(widgetId: Int): String? = prefs.getString("list:$widgetId", null)
+    fun setWidgetList(widgetId: Int, listId: String?) { prefs.edit().putString("list:$widgetId", listId).commit() }
+    fun removeWidget(widgetId: Int) { prefs.edit().remove("widget:$widgetId").remove("list:$widgetId").commit() }
 }

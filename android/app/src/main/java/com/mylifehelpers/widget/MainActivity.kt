@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
+import android.util.Log
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -24,6 +25,8 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -129,7 +132,13 @@ class MainActivity : Activity() {
             Widgets.renderAll(this@MainActivity)
         }
 
-        /** The to-do list after every change, for the same reason. */
+        /** The page always calls tasks() right after this, which shows both. */
+        @JavascriptInterface
+        fun taskLists(uid: String, lists: String) {
+            if (uid == store.uid) store.saveTaskLists(JSONObject(lists))
+        }
+
+        /** The to-dos after every change, for the same reason. */
         @JavascriptInterface
         fun tasks(uid: String, tasks: String) {
             if (uid != store.uid) return
@@ -173,6 +182,18 @@ class MainActivity : Activity() {
             val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
             icon.setBounds(0, 0, ICON_PX, ICON_PX)
             icon.draw(Canvas(bitmap))
+            return dataUrl(bitmap)
+        }
+
+        /** How a widget looks now, as a data URL, or "" if it cannot be drawn. */
+        @JavascriptInterface
+        fun widgetPreview(kind: String): String {
+            val drawing = FutureTask { Widgets.preview(this@MainActivity, kind) }
+            runOnUiThread(drawing)
+            return runCatching { dataUrl(drawing.get(5, TimeUnit.SECONDS)) }.onFailure { Log.w("Widgets", "No preview of $kind", it) }.getOrDefault("")
+        }
+
+        private fun dataUrl(bitmap: Bitmap): String {
             val png = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             return "data:image/png;base64," + Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
         }
@@ -186,11 +207,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun addWidget(kind: String) = runOnUiThread {
-            val provider = when (kind) {
-                "quick" -> QuickWidget::class.java
-                "todo" -> TodoWidget::class.java
-                else -> LogWidget::class.java
-            }
+            val provider = Widgets.KINDS[kind] ?: return@runOnUiThread
             val manager = getSystemService(AppWidgetManager::class.java)
             val asked = manager.isRequestPinAppWidgetSupported &&
                 manager.requestPinAppWidget(ComponentName(this@MainActivity, provider), null, null)

@@ -32,9 +32,9 @@ object Sync {
                 store.confirmAction(uid, key, action)
             }
             val day = Store.today()
-            val (series, entries, config, bills, tasks) = readAll(
-                uid, token, "logs/series", "logs/entries/$day", "config", "transactions/creditCards", "tasks")
-            store.saveServerData(uid, series, day, entries, config, bills, tasks)
+            val read = readAll(
+                uid, token, "logs/series", "logs/entries/$day", "config", "transactions/creditCards", "tasks", "taskLists")
+            store.saveServerData(uid, read[0], day, read[1], read[2], read[3], read[4], read[5])
             true
         } catch (e: HttpError) {
             Log.w("Sync", "Server refused: ${e.code}")

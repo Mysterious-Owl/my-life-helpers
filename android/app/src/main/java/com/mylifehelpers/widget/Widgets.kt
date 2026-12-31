@@ -1,13 +1,20 @@
 package com.mylifehelpers.widget
 
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.RemoteViews
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,19 +31,45 @@ object Widgets {
 
     private const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
+    /** The names that the website uses in window.LifeHelpers.addWidget. */
+    val KINDS: Map<String, Class<out AppWidgetProvider>> = mapOf(
+        "bills" to BillsWidget::class.java, "todo" to TodoWidget::class.java,
+        "quick" to QuickWidget::class.java, "single" to LogWidget::class.java)
+
     fun any(context: Context) = AppWidgetManager.getInstance(context).run {
-        listOf(LogWidget::class.java, QuickWidget::class.java, TodoWidget::class.java).any { getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+        KINDS.values.any { getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+    }
+
+    /** A picture of the widget with the person's own data. Needs the main thread. */
+    fun preview(activity: Activity, kind: String): Bitmap {
+        val (views, width, height) = when (kind) {
+            "bills" -> Triple(ListWidget.render(activity, ListWidget.Kind.BILLS, AppWidgetManager.INVALID_APPWIDGET_ID), 320, 260)
+            "todo" -> Triple(ListWidget.render(activity, ListWidget.Kind.TODO, AppWidgetManager.INVALID_APPWIDGET_ID), 320, 210)
+            "quick" -> Triple(QuickWidget.render(activity), 340, 150)
+            else -> Triple(LogWidget.render(activity, AppWidgetManager.INVALID_APPWIDGET_ID, Store.get(activity).series().firstOrNull()), 250, 150)
+        }
+        val host = AppWidgetHostView(activity) // Android fills lists only inside one of these
+        host.setPadding(0, 0, 0, 0)
+        host.addView(views.apply(activity, host), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val density = activity.resources.displayMetrics.density
+        val bitmap = Bitmap.createBitmap((width * density).toInt(), (height * density).toInt(), Bitmap.Config.ARGB_8888)
+        host.measure(View.MeasureSpec.makeMeasureSpec(bitmap.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(bitmap.height, View.MeasureSpec.EXACTLY))
+        host.layout(0, 0, bitmap.width, bitmap.height)
+        host.draw(Canvas(bitmap))
+        return bitmap
     }
 
     fun renderAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val single = manager.getAppWidgetIds(ComponentName(context, LogWidget::class.java))
         val quick = manager.getAppWidgetIds(ComponentName(context, QuickWidget::class.java))
-        val todo = manager.getAppWidgetIds(ComponentName(context, TodoWidget::class.java))
         single.forEach { manager.updateAppWidget(it, LogWidget.render(context, it)) }
         quick.forEach { manager.updateAppWidget(it, QuickWidget.render(context)) }
-        if (todo.isNotEmpty()) manager.updateAppWidget(todo, TodoWidget.render(context))
-        if (single.isEmpty() && quick.isEmpty() && todo.isEmpty()) return
+        for (kind in ListWidget.Kind.entries) {
+            val ids = manager.getAppWidgetIds(ComponentName(context, kind.widget))
+            ids.forEach { manager.updateAppWidget(it, ListWidget.render(context, kind, it)) }
+        }
+        if (!any(context)) return
 
         // Totals start again at midnight, and "today" is another day.
         val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()

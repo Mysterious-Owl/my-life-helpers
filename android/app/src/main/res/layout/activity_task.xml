@@ -16,5 +16,6 @@
 
     <EditText android:id="@+id/task_title" style="@style/Input" android:hint="@string/task_hint" android:imeOptions="actionDone" android:inputType="textCapSentences" android:maxLength="200" android:textSize="18sp" />
     <TextView android:id="@+id/task_date" style="@style/Input" android:gravity="center_vertical" android:textSize="18sp" />
+    <TextView android:id="@+id/task_list" style="@style/Input" android:ellipsize="end" android:gravity="center_vertical" android:maxLines="1" android:textSize="18sp" />
     <TextView android:id="@+id/task_save" style="@style/Button" android:background="@drawable/primary_button" android:text="@string/task_save" android:textColor="@color/on_primary" />
 </LinearLayout>

@@ -40,6 +40,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-todo" viewBox="0 0 24 24"><path d="M3.5 6.500l1.800 1.800L8.500 5M3.500 16.500l1.800 1.800 3.200-3.300M12.500 7H20.500M12.500 17H20.500"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.800l2.600 5.200 5.700.800-4.100 4 1 5.700-5.200-2.700-5.100 2.700 1-5.700-4.200-4 5.700-.800z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M5 20h14"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M5.5 9.5L12 16l6.5-6.5"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
@@ -54,7 +55,6 @@
       <a href="/tasks" class="nav-link" id="nav-tasks" title="To-do"><svg class="icon"><use href="#i-todo"/></svg><span>To-do</span></a>
       <a href="/cards" class="nav-link" id="nav-cards" title="Cards"><svg class="icon"><use href="#i-card"/></svg><span>Cards</span></a>
       <a href="/people" class="nav-link" id="nav-people" title="People"><svg class="icon"><use href="#i-people"/></svg><span>People</span></a>
-      <a href="/apps" class="nav-link" id="nav-apps" title="Apps"><svg class="icon"><use href="#i-apps"/></svg><span>Apps</span></a>
       <a href="/config" class="nav-link" id="nav-config" title="Settings"><svg class="icon"><use href="#i-gear"/></svg><span>Settings</span></a>
     </div>
   </nav>
@@ -107,17 +107,6 @@
           <div id="home-log" class="log-grid"></div>
         </section>
       </div>
-    </div>
-
-    <!-- Apps Screen (/apps) -->
-    <div id="apps-screen" class="screen hidden">
-      <header class="page-head">
-        <h1>My apps</h1>
-        <a href="/config/apps" class="add-btn nav-link-inline" aria-label="Add or remove apps"><svg class="icon"><use href="#i-plus"/></svg></a>
-      </header>
-      <div id="apps-grid" class="apps-grid"></div>
-      <p id="apps-empty" class="empty-state hidden">No apps here yet.</p>
-      <p id="apps-hidden-note" class="hint hidden"></p>
     </div>
 
     <!-- Calendar Screen (/calendar) -->
@@ -187,9 +176,13 @@
     <!-- To-do Screen (/tasks) -->
     <div id="tasks-screen" class="screen narrow hidden">
       <header class="page-head">
-        <h1>To-do</h1>
+        <h1 id="task-list-name">To-do</h1>
+        <button type="button" id="list-edit" class="icon-btn" aria-label="Rename or delete this list"><svg class="icon"><use href="#i-pencil"/></svg></button>
         <button type="button" class="add-btn" data-open="task-dialog" aria-label="Add a to-do"><svg class="icon"><use href="#i-plus"/></svg></button>
       </header>
+      <nav id="task-lists" class="list-tabs" aria-label="Lists">
+        <button type="button" id="list-add" class="list-tab new" data-open="list-dialog"><svg class="icon"><use href="#i-plus"/></svg>New list</button>
+      </nav>
       <ul id="task-list" class="rows"></ul>
       <p id="task-empty" class="empty-state hidden">Nothing to do.</p>
       <details id="task-done" class="person hidden">
@@ -236,12 +229,13 @@
         <header class="page-head"><h1>Settings</h1></header>
         <ul class="rows">
           <li><a href="/config/series" class="menu-row"><svg class="icon"><use href="#i-drop"/></svg><span>Things to log</span><small id="menu-series"></small></a></li>
-          <li><a href="/config/buttons" class="menu-row"><svg class="icon"><use href="#i-widget"/></svg><span>Log buttons and widgets</span></a></li>
+          <li><a href="/config/buttons" class="menu-row"><svg class="icon"><use href="#i-widget"/></svg><span>Log buttons</span></a></li>
+          <li><a href="/config/widgets" class="menu-row"><svg class="icon"><use href="#i-phone"/></svg><span>Widgets</span></a></li>
           <li><a href="/config/cards" class="menu-row"><svg class="icon"><use href="#i-card"/></svg><span>Credit cards</span><small id="menu-cards"></small></a></li>
           <li><a href="/config/reminders" class="menu-row"><svg class="icon"><use href="#i-bell"/></svg><span>Bill reminders</span><small id="menu-reminders"></small></a></li>
           <li><a href="/config/people" class="menu-row"><svg class="icon"><use href="#i-people"/></svg><span>People</span><small id="menu-people"></small></a></li>
           <li><a href="/config/apps" class="menu-row"><svg class="icon"><use href="#i-apps"/></svg><span>My apps</span><small id="menu-apps"></small></a></li>
-          <li id="menu-update" class="hidden"><button type="button" class="menu-row"><svg class="icon"><use href="#i-phone"/></svg><span>App update</span><small></small></button></li>
+          <li id="menu-update" class="hidden"><button type="button" class="menu-row"><svg class="icon"><use href="#i-download"/></svg><span>App update</span><small></small></button></li>
           <li><button type="button" id="logout-btn" class="menu-row"><svg class="icon"><use href="#i-out"/></svg><span>Log out</span></button></li>
         </ul>
       </div>
@@ -265,13 +259,16 @@
           <div class="needs-online">
             <p class="hint">Shown on Home and on the 8-button phone widget.</p>
             <div id="quick-buttons" class="quick-buttons"></div>
-            <div id="add-widgets" class="button-row hidden">
-              <button type="button" id="add-quick-widget" class="btn primary-btn">Add 8-button widget</button>
-              <button type="button" id="add-todo-widget" class="btn quiet-btn hidden">Add bills and to-do widget</button>
-              <button type="button" id="add-single-widget" class="btn quiet-btn">Add single series widget</button>
-            </div>
-            <p id="get-app-note" class="hint hidden">Widgets, notifications and the bill alarm need the My Life Helpers Android app.</p>
           </div>
+        </section>
+
+        <section id="settings-widgets" class="hidden">
+          <header class="page-head">
+            <a href="/config" class="icon-btn back" aria-label="Back to Settings"><svg class="icon"><use href="#i-left"/></svg></a>
+            <h1>Widgets</h1>
+          </header>
+          <p id="get-app-note" class="hint hidden">Widgets, notifications and the bill alarm need the My Life Helpers Android app.</p>
+          <ul id="widget-list" class="widget-list"></ul>
         </section>
 
         <section id="settings-cards" class="hidden">
@@ -320,7 +317,8 @@
             <h1>My apps</h1>
             <button type="button" class="add-btn needs-online" data-open="app-dialog" aria-label="Add an app"><svg class="icon"><use href="#i-plus"/></svg></button>
           </header>
-          <ul id="config-app-list" class="rows needs-online"></ul>
+          <ul id="config-app-list" class="rows"></ul>
+          <p id="apps-empty" class="empty-state hidden">No apps here yet. Add an app or a website with +.</p>
         </section>
 
         <p id="settings-offline" class="offline-note empty-state hidden">You are offline. Things to log can be changed, the rest needs internet.</p>
@@ -355,6 +353,10 @@
         <label for="task-date">Date</label>
         <input type="date" id="task-date">
       </div>
+      <div id="task-list-group" class="input-group">
+        <label for="task-list-select">List</label>
+        <select id="task-list-select"></select>
+      </div>
       <fieldset class="checks">
         <label><input type="checkbox" id="task-star"> Star, to keep it at the top</label>
       </fieldset>
@@ -362,6 +364,21 @@
         <button type="submit" class="btn primary-btn">Save</button>
         <button type="button" class="btn quiet-btn" data-close>Cancel</button>
         <button type="button" id="task-delete" class="text-btn danger remove-btn">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="list-dialog">
+    <form id="list-form">
+      <h2 id="list-dialog-title">New list</h2>
+      <div class="input-group">
+        <label for="list-name">Name</label>
+        <input type="text" id="list-name" required maxlength="40" enterkeyhint="done" placeholder="e.g. Shopping">
+      </div>
+      <div class="button-row">
+        <button type="submit" class="btn primary-btn">Save</button>
+        <button type="button" class="btn quiet-btn" data-close>Cancel</button>
+        <button type="button" id="list-delete" class="text-btn danger remove-btn">Delete list</button>
       </div>
     </form>
   </dialog>
