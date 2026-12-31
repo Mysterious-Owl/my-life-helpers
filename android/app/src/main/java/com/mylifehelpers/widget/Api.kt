@@ -16,22 +16,20 @@ object Api {
         val connection = URL(url).openConnection() as HttpURLConnection
         // No disconnect() at the end: the connection is reused, which saves a new secure
         // handshake for every request of a sync.
-        run {
-            connection.requestMethod = method
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            if (override != null) connection.setRequestProperty("X-HTTP-Method-Override", override)
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", type)
-                connection.outputStream.use { it.write(body.toByteArray()) }
-            }
-            val code = connection.responseCode
-            val stream = if (code < 400) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code >= 400) throw HttpError(code, text)
-            return text
+        connection.requestMethod = method
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
+        if (override != null) connection.setRequestProperty("X-HTTP-Method-Override", override)
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", type)
+            connection.outputStream.use { it.write(body.toByteArray()) }
         }
+        val code = connection.responseCode
+        val stream = if (code < 400) connection.inputStream else connection.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code >= 400) throw HttpError(code, text)
+        return text
     }
 
     fun refresh(store: Store, refreshToken: String): String {
@@ -46,22 +44,21 @@ object Api {
     }
 
     private fun dbUrl(uid: String, path: String, token: String) =
-        "${BuildConfig.DB_URL}/users/$uid/$path.json?auth=${enc(token)}${BuildConfig.DB_PARAMS}"
+        "${BuildConfig.DB_URL}/users/$uid$path.json?auth=${enc(token)}${BuildConfig.DB_PARAMS}"
 
     /** Changes several places under the user in one step. Keys are paths, null deletes. */
     fun update(uid: String, changes: JSONObject, token: String) {
-        val url = "${BuildConfig.DB_URL}/users/$uid.json?auth=${enc(token)}${BuildConfig.DB_PARAMS}"
-        request("POST", url, changes.toString(), override = "PATCH")
+        request("POST", dbUrl(uid, "", token), changes.toString(), override = "PATCH")
     }
 
     fun read(uid: String, path: String, token: String): JSONObject {
-        val text = request("GET", dbUrl(uid, path, token))
+        val text = request("GET", dbUrl(uid, "/$path", token))
         return if (text.trim() == "null") JSONObject() else JSONObject(text)
     }
 
     /** Safe to repeat: every write sets or deletes one fixed path. */
     fun write(uid: String, path: String, value: JSONObject?, token: String) {
-        if (value == null) request("DELETE", dbUrl(uid, path, token))
-        else request("PUT", dbUrl(uid, path, token), value.toString())
+        if (value == null) request("DELETE", dbUrl(uid, "/$path", token))
+        else request("PUT", dbUrl(uid, "/$path", token), value.toString())
     }
 }

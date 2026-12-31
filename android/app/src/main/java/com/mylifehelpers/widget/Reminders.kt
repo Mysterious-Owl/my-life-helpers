@@ -38,7 +38,6 @@ object Reminders {
     private const val CHANNEL_BILLS = "bills"
     private const val CHANNEL_ALARM = "bill-alarm"
     private const val ALARM_ID = 2
-    private const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     private val MORNING: LocalTime = LocalTime.of(9, 0)
 
     private fun bills(context: Context) = Store.get(context).run { Bills(config, bills) }
@@ -72,7 +71,7 @@ object Reminders {
     private fun alarms(context: Context) = context.getSystemService(AlarmManager::class.java)
 
     private fun broadcast(context: Context, action: String): PendingIntent =
-        PendingIntent.getBroadcast(context, 0, Intent(context, ReminderReceiver::class.java).setAction(action), IMMUTABLE)
+        PendingIntent.getBroadcast(context, 0, Intent(context, ReminderReceiver::class.java).setAction(action), Widgets.IMMUTABLE)
 
     private fun schedule(context: Context, action: String, at: LocalDateTime) {
         val millis = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -82,7 +81,7 @@ object Reminders {
     }
 
     fun openApp(context: Context, path: String): PendingIntent =
-        PendingIntent.getActivity(context, path.hashCode(), MainActivity.intent(context, path), IMMUTABLE)
+        PendingIntent.getActivity(context, path.hashCode(), MainActivity.intent(context, path), Widgets.IMMUTABLE)
 
     // --- Morning notifications ---
     private fun notifyToday(context: Context, bills: Bills, today: LocalDate) {
@@ -114,7 +113,7 @@ object Reminders {
             builder.addAction(change("Paid", action(context, ACTION_PAID, bill.id, bill.card), context))
             val bankApp = bill.app?.let(context.packageManager::getLaunchIntentForPackage)
             if (bankApp != null) builder.addAction(button("Open bank app",
-                PendingIntent.getActivity(context, bill.app.hashCode(), bankApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), IMMUTABLE)))
+                PendingIntent.getActivity(context, bill.app.hashCode(), bankApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Widgets.IMMUTABLE)))
         }
         reminder.noAmount?.let { bill ->
             builder.addAction(button("Add amount", cards))
@@ -128,7 +127,7 @@ object Reminders {
 
     /** A button that changes a bill. Only on an unlocked phone, so a pocket cannot press it. */
     private fun change(label: String, intent: Intent, context: Context) =
-        button(label, PendingIntent.getBroadcast(context, 0, intent, IMMUTABLE)).setAuthenticationRequired(true)
+        button(label, PendingIntent.getBroadcast(context, 0, intent, Widgets.IMMUTABLE)).setAuthenticationRequired(true)
 
     private fun Notification.Builder.addAction(action: Notification.Action.Builder) = addAction(action.build())
 
@@ -212,7 +211,7 @@ object Reminders {
             vibrationPattern = longArrayOf(0, 800, 600)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         })
-        val screen = PendingIntent.getActivity(context, 0, Intent(context, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), IMMUTABLE)
+        val screen = PendingIntent.getActivity(context, 0, Intent(context, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Widgets.IMMUTABLE)
         val notification = Notification.Builder(context, CHANNEL_ALARM)
             .setSmallIcon(R.drawable.ic_bill).setContentTitle("Last day to pay").setContentText(describe(bills))
             .setStyle(Notification.BigTextStyle().bigText(describe(bills)))

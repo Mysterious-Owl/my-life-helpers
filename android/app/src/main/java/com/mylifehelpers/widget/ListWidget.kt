@@ -2,7 +2,6 @@ package com.mylifehelpers.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.graphics.Paint
@@ -18,7 +17,7 @@ class BillsWidget : ListWidget(Kind.BILLS)
 class TodoWidget : ListWidget(Kind.TODO)
 
 /** What both share: a list where a tap on a circle marks one paid or done, and another tap takes it back. */
-abstract class ListWidget(private val kind: Kind) : AppWidgetProvider() {
+abstract class ListWidget(private val kind: Kind) : Widget() {
     enum class Kind(val widget: Class<out ListWidget>, val path: String) {
         BILLS(BillsWidget::class.java, "/cards"), TODO(TodoWidget::class.java, "/tasks")
     }
@@ -42,8 +41,7 @@ abstract class ListWidget(private val kind: Kind) : AppWidgetProvider() {
             "bill" -> store.setPaid(id, Store.today(), done)
             "missing" -> Bills(store.config, store.bills).missing(LocalDate.now()).find { it.cardId == id }?.let(store::payMissing)
         }
-        Widgets.renderAll(context)
-        SyncJob.schedule(context)
+        Widgets.changed(context)
         if (key.startsWith("task:")) return
         // A reminder of this bill goes away, or comes back tomorrow.
         val pending = goAsync()
@@ -51,16 +49,6 @@ abstract class ListWidget(private val kind: Kind) : AppWidgetProvider() {
             try { Reminders.update(context) } finally { pending.finish() }
         }
     }
-
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        Widgets.renderAll(context)
-        SyncJob.schedule(context)
-        SyncJob.keepUp(context)
-    }
-
-    override fun onDeleted(context: Context, ids: IntArray) = ids.forEach(Store.get(context)::removeWidget)
-
-    override fun onDisabled(context: Context) = SyncJob.keepUp(context)
 
     companion object {
         private const val ACTION_TAP = "com.mylifehelpers.widget.TODO"
@@ -71,17 +59,15 @@ abstract class ListWidget(private val kind: Kind) : AppWidgetProvider() {
         private const val NEW_TASK = "new-task"
         private const val MAX_ROWS = 60 // Android limits the size of a widget
 
-        private const val WINDOW = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        private const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-
         private fun newTask(context: Context, list: String?) =
-            Intent(context, TaskActivity::class.java).addFlags(WINDOW).putExtra(TaskActivity.EXTRA_LIST, list)
+            Intent(context, TaskActivity::class.java).addFlags(Widgets.WINDOW).putExtra(TaskActivity.EXTRA_LIST, list)
 
         fun render(context: Context, kind: Kind, widgetId: Int): RemoteViews {
             val store = Store.get(context)
             val today = LocalDate.now()
             val showDone = store.showDone(kind.name)
             val list = store.widgetList(widgetId)
+            val openApp = Reminders.openApp(context, if (store.signedIn) kind.path else "/home")
             val content = when {
                 !store.signedIn -> WidgetContent(if (kind == Kind.BILLS) "Card bills" else "To-do", "", emptyList())
                 kind == Kind.BILLS -> BillRows.build(store.config, store.bills, today, showDone)
@@ -91,15 +77,15 @@ abstract class ListWidget(private val kind: Kind) : AppWidgetProvider() {
             views.setTextViewText(R.id.list_title, content.title)
             views.setText(R.id.list_summary, content.summary)
             views.setViewVisibility(R.id.list_add, if (store.signedIn && kind == Kind.TODO) View.VISIBLE else View.GONE)
-            views.setOnClickPendingIntent(R.id.list_add, PendingIntent.getActivity(context, widgetId, newTask(context, list), IMMUTABLE))
-            views.setOnClickPendingIntent(android.R.id.background, Reminders.openApp(context, if (store.signedIn) kind.path else "/home"))
+            views.setOnClickPendingIntent(R.id.list_add, PendingIntent.getActivity(context, widgetId, newTask(context, list), Widgets.IMMUTABLE))
+            views.setOnClickPendingIntent(android.R.id.background, openApp)
 
             // With more than one list, the title opens the choice of lists.
             val choice = store.signedIn && kind == Kind.TODO && TodoRows.lists(store.taskLists).size > 1
             views.setViewVisibility(R.id.list_choose, if (choice) View.VISIBLE else View.GONE)
-            views.setOnClickPendingIntent(R.id.list_head, if (!choice) Reminders.openApp(context, if (store.signedIn) kind.path else "/home")
-                else PendingIntent.getActivity(context, widgetId, Intent(context, ChooseListActivity::class.java).addFlags(WINDOW)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId), IMMUTABLE))
+            views.setOnClickPendingIntent(R.id.list_head, if (!choice) openApp
+                else PendingIntent.getActivity(context, widgetId, Intent(context, ChooseListActivity::class.java).addFlags(Widgets.WINDOW)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId), Widgets.IMMUTABLE))
 
             val rows = content.rows.take(MAX_ROWS)
             views.setViewVisibility(R.id.list, if (rows.isEmpty()) View.GONE else View.VISIBLE)

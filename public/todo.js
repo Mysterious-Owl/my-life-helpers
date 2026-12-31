@@ -1,6 +1,6 @@
 import { ref, push, set, onValue } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
 import { readCache, writeCache, clearCache, enqueue, dequeue, queuedWrites } from "/log-store.js";
-import { showToast } from "/logs.js";
+import { $, el, icon, showToast, count, weekdayDate } from "/ui.js";
 import { dayKey, daysBetween } from "/bills.js";
 import { splitTasks, listNames, listOf, tasksIn, MAIN } from "/tasks.js";
 
@@ -8,7 +8,6 @@ import { splitTasks, listNames, listOf, tasksIn, MAIN } from "/tasks.js";
 // Saved like the logs: every change goes to a queue on the device first and is shown at once,
 // so it also works offline.
 
-const $ = (id) => document.getElementById(id);
 const CURRENT_LIST = 'todo-list'; // the list opened last on this device
 
 let db = null;
@@ -111,24 +110,12 @@ function setDone(id, done) {
 }
 
 // --- Screen ---
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
-function icon(name) {
-  const svg = el('span');
-  svg.innerHTML = `<svg class="icon"><use href="#i-${name}"/></svg>`;
-  return svg.firstChild;
-}
-
 function dateLabel(date) {
   const days = daysBetween(today(), date);
   if (days === 0) return 'Today';
   if (days === 1) return 'Tomorrow';
   if (days === -1) return 'Yesterday';
-  return new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  return weekdayDate(date);
 }
 
 function row([id, task]) {
@@ -170,9 +157,9 @@ function render() {
   const names = listNames(lists.all);
   $('task-list-name').textContent = names.find(([id]) => id === shown)[1];
   $('task-lists').replaceChildren(...names.map(([id, name]) => {
-    const count = splitTasks(tasksIn(id, tasks.all, lists.all)).open.length;
+    const left = splitTasks(tasksIn(id, tasks.all, lists.all)).open.length;
     const tab = el('button', { type: 'button', className: 'list-tab' }, el('span', { textContent: name }));
-    if (count) tab.append(el('small', { textContent: count }));
+    if (left) tab.append(el('small', { textContent: left }));
     if (id === shown) tab.setAttribute('aria-current', 'true');
     tab.addEventListener('click', () => showList(id));
     return tab;
@@ -213,8 +200,8 @@ $('list-delete').addEventListener('click', () => {
   const list = lists.all[id];
   if (!list) return;
   const inside = tasksIn(id, tasks.all, lists.all);
-  const count = Object.keys(inside).length;
-  if (count && !confirm(`Delete ${list.name} and the ${count} ${count === 1 ? 'to-do' : 'to-dos'} in it?`)) return;
+  const size = Object.keys(inside).length;
+  if (size && !confirm(`Delete ${list.name} and the ${count(size, 'to-do')} in it?`)) return;
   $('list-dialog').close();
   // The to-dos first, so they do not show on the main list in between.
   if (!save(Object.fromEntries(Object.keys(inside).map((task) => [task, null]))) || !lists.save({ [id]: null })) return;

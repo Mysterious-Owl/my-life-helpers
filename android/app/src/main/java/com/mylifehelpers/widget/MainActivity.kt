@@ -109,6 +109,7 @@ class MainActivity : Activity() {
     /** Called from public/app.js as window.LifeHelpers, on a background thread. */
     private inner class Bridge {
         private val store = Store.get(this@MainActivity)
+        private var listsChanged = false // since the to-dos were last handed over
 
         @JavascriptInterface
         fun signedIn(uid: String, refreshToken: String) {
@@ -127,23 +128,22 @@ class MainActivity : Activity() {
         /** Every change to the logs, passed on directly so widgets update at once. */
         @JavascriptInterface
         fun logs(uid: String, series: String, day: String, entries: String) {
-            if (uid != store.uid) return
-            store.saveLogs(JSONObject(series), day, JSONObject(entries))
-            Widgets.renderAll(this@MainActivity)
+            if (uid == store.uid && store.saveLogs(JSONObject(series), day, JSONObject(entries))) Widgets.renderAll(this@MainActivity)
         }
 
         /** The page always calls tasks() right after this, which shows both. */
         @JavascriptInterface
         fun taskLists(uid: String, lists: String) {
-            if (uid == store.uid) store.saveTaskLists(JSONObject(lists))
+            if (uid == store.uid && store.saveTaskLists(JSONObject(lists))) listsChanged = true
         }
 
         /** The to-dos after every change, for the same reason. */
         @JavascriptInterface
         fun tasks(uid: String, tasks: String) {
             if (uid != store.uid) return
-            store.saveTasks(JSONObject(tasks))
-            Widgets.renderAll(this@MainActivity)
+            val changed = store.saveTasks(JSONObject(tasks)) || listsChanged
+            listsChanged = false
+            if (changed) Widgets.renderAll(this@MainActivity)
         }
 
         @JavascriptInterface

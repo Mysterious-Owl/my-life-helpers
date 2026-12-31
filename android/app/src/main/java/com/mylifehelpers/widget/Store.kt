@@ -115,25 +115,25 @@ class Store private constructor(private val prefs: SharedPreferences) {
             .putString("tasks", tasks.toString()).putString("taskLists", taskLists.toString()).commit()
     }
 
-    /** What the app's own screen shows right now, so widgets need not wait for a sync. */
+    /**
+     * What the app's own screens show right now, so widgets need not wait for a sync. The page
+     * hands the same data over often. True if it was new, and the widgets have to be drawn again.
+     */
     @Synchronized
-    fun saveLogs(series: JSONObject, day: String, entries: JSONObject) {
-        if (!signedIn) return
-        prefs.edit().putString("series", series.toString())
-            .putString("entriesDay", day).putString("entries", entries.toString()).commit()
+    private fun saveShown(vararg values: Pair<String, String>): Boolean {
+        val new = values.filter { (key, value) -> prefs.getString(key, null) != value }
+        if (!signedIn || new.isEmpty()) return false
+        val edit = prefs.edit()
+        for ((key, value) in new) edit.putString(key, value)
+        return edit.commit()
     }
 
-    @Synchronized
-    fun saveTaskLists(lists: JSONObject) {
-        if (signedIn) prefs.edit().putString("taskLists", lists.toString()).commit()
-    }
+    fun saveLogs(series: JSONObject, day: String, entries: JSONObject) =
+        saveShown("series" to series.toString(), "entriesDay" to day, "entries" to entries.toString())
+    fun saveTaskLists(lists: JSONObject) = saveShown("taskLists" to lists.toString())
+    fun saveTasks(tasks: JSONObject) = saveShown("tasks" to tasks.toString())
 
     val taskLists get() = json("taskLists")
-
-    @Synchronized
-    fun saveTasks(tasks: JSONObject) {
-        if (signedIn) prefs.edit().putString("tasks", tasks.toString()).commit()
-    }
 
     /** False until the first sync, when no bills are known yet. */
     val hasBillData get() = prefs.contains("bills")
@@ -234,7 +234,7 @@ class Store private constructor(private val prefs: SharedPreferences) {
             .filter { it.optString("seriesId") == seriesId }.sumOf { it.optDouble("amount", 0.0) }
     }
 
-    // --- Queue: "entries/{day}/{id}" to the entry, or null to delete it, and "tasks/{id}" to a new task ---
+    // --- Queue: "entries/{day}/{id}" to the entry, or null to delete it, and "tasks/{id}" to a new to-do ---
     @Synchronized
     fun queue(): Map<String, JSONObject?> {
         val queue = json(queueKey)

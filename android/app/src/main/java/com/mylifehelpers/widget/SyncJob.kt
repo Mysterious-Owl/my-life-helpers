@@ -71,26 +71,26 @@ object Sync {
                 .put("tasks/$id/doneAt", if (done) action.getString("at") else JSONObject.NULL), token)
         }
         val paid = action.getBoolean("paid")
-        var bill = Api.read(uid, "transactions/creditCards/$id", token)
+        val path = "transactions/creditCards/$id"
+        val calendar = "logs/entries/${action.getString("day")}/paid-$id"
+        var bill = Api.read(uid, path, token)
         val new = action.optJSONObject("bill")
         if (new != null && paid && !bill.has("cardId")) {
             // Another device may have added this bill meanwhile: then pay that one.
             val same = Actions.sameStatement(Api.read(uid, "transactions/creditCards", token), new)
             if (same != null) return sendAction(uid, "bill:$same", JSONObject(action.toString()).apply { remove("bill") }, token)
             bill = Actions.newBill(new, action.getString("at"))
-            return Api.update(uid, JSONObject().put("transactions/creditCards/$id", bill)
-                .put("logs/entries/${action.getString("day")}/paid-$id", paidEntry(uid, id, bill, action, token)), token)
+            return Api.update(uid, JSONObject().put(path, bill).put(calendar, paidEntry(uid, id, bill, action, token)), token)
         }
         // Deleted, or already changed on another device
         if (!bill.has("cardId") || bill.optBoolean("isPaid") == paid) return
         // Without an amount there was no bill before it was paid, so remove it again.
-        if (!paid && Actions.isEmpty(bill)) return Api.update(uid, JSONObject().put("transactions/creditCards/$id", JSONObject.NULL)
-            .put("logs/entries/${action.getString("day")}/paid-$id", JSONObject.NULL), token)
-        val entry = if (paid) paidEntry(uid, id, bill, action, token) else JSONObject.NULL
+        if (!paid && Actions.isEmpty(bill))
+            return Api.update(uid, JSONObject().put(path, JSONObject.NULL).put(calendar, JSONObject.NULL), token)
         Api.update(uid, JSONObject()
-            .put("transactions/creditCards/$id/isPaid", paid)
-            .put("transactions/creditCards/$id/datePaid", if (paid) action.getString("at") else JSONObject.NULL)
-            .put("logs/entries/${action.getString("day")}/paid-$id", entry), token)
+            .put("$path/isPaid", paid)
+            .put("$path/datePaid", if (paid) action.getString("at") else JSONObject.NULL)
+            .put(calendar, if (paid) paidEntry(uid, id, bill, action, token) else JSONObject.NULL), token)
     }
 
     /** What the calendar shows on the day a bill was paid. */

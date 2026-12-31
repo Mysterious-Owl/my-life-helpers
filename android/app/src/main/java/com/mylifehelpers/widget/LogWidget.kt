@@ -2,7 +2,6 @@ package com.mylifehelpers.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -11,7 +10,7 @@ import android.widget.RemoteViews
 import android.widget.Toast
 
 /** One series with its total, goal and up to three amounts. Also receives the taps of both widgets. */
-class LogWidget : AppWidgetProvider() {
+class LogWidget : Widget() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val store = Store.get(context)
@@ -30,26 +29,15 @@ class LogWidget : AppWidgetProvider() {
             Widgets.ACTION_NEW_DAY -> Unit
             else -> return super.onReceive(context, intent)
         }
-        Widgets.renderAll(context)
-        SyncJob.schedule(context)
+        Widgets.changed(context)
     }
-
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        Widgets.renderAll(context)
-        SyncJob.schedule(context)
-        SyncJob.keepUp(context)
-    }
-
-    override fun onDisabled(context: Context) = SyncJob.keepUp(context)
-
-    override fun onDeleted(context: Context, ids: IntArray) = ids.forEach(Store.get(context)::removeWidget)
 
     companion object {
         private fun openSetup(context: Context, widgetId: Int): PendingIntent {
             val intent = Intent(context, WidgetSetupActivity::class.java)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            return PendingIntent.getActivity(context, widgetId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                .addFlags(Widgets.WINDOW)
+            return PendingIntent.getActivity(context, widgetId, intent, Widgets.IMMUTABLE)
         }
 
         fun render(context: Context, widgetId: Int, chosen: Series? = null): RemoteViews {

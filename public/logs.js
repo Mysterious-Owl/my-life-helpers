@@ -1,4 +1,5 @@
 import { ref, push, set, onValue, query, orderByKey, startAt, endAt } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+import { $, el, icon, showToast, count, formatNumber, formatINR, weekdayDate, dayFormat } from "/ui.js";
 import { readCache, writeCache, clearCache, enqueue, dequeue, queuedWrites } from "/log-store.js";
 import { dayKey, addDays } from "/bills.js";
 import { weekStart, weekDays, weekLabel, isMet, weekFacts, tapsFor } from "/week.js";
@@ -12,8 +13,6 @@ import { weekStart, weekDays, weekLabel, isMet, weekFacts, tapsFor } from "/week
 // Every write goes to an on-device queue first and is shown immediately, then
 // sent to Firebase. What is on screen = last server data + queued writes.
 
-const $ = (id) => document.getElementById(id);
-
 let db = null;
 let uid = null;
 let server = { series: null, entries: null }; // null until known, from cache or network
@@ -24,7 +23,6 @@ let viewMonth = null;   // "YYYY-MM"
 let pendingAdd = null;  // series id from a ?add= home-screen shortcut
 let stopSeries = null;
 let stopEntries = null;
-let toastTimer = null;
 let editPayment = null;   // from app.js, edits the bill or deal behind a payment entry
 let seriesListener = null;
 let editingSeries = null; // id of the series open in the form, null for a new one
@@ -46,18 +44,13 @@ function parseDay(key) {
 
 function dayLabel(key) {
   if (key === todayKey()) return 'Today';
-  return parseDay(key).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return weekdayDate(key);
 }
+const fullDate = dayFormat({ weekday: 'short', day: 'numeric', month: 'long' });
+const monthName = dayFormat({ month: 'long', year: 'numeric' });
+const weekdayLetter = dayFormat({ weekday: 'narrow' });
 
 // --- Helpers ---
-// Built with textContent throughout, so user-entered names never reach innerHTML.
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
-const formatNumber = (n) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const formatAmount = (n, unit) => unit ? `${formatNumber(n)} ${unit}` : `${formatNumber(n)}×`;
 
 // The name doubles as the database key; strip characters Firebase forbids in keys.
@@ -90,22 +83,6 @@ const totalFor = (day, id) => dayEntries(day)
 
 const activeSeries = () => Object.entries(series).filter(([, s]) => !s.archived);
 const dayEntries = (key) => Object.entries(entriesByDay[key] || {});
-
-export function showToast(message, onUndo) {
-  const toast = $('toast');
-  toast.replaceChildren(el('span', { textContent: message }));
-  if (onUndo) {
-    const undo = el('button', { type: 'button', className: 'text-btn', textContent: 'Undo' });
-    undo.addEventListener('click', () => {
-      toast.classList.add('hidden');
-      onUndo();
-    });
-    toast.append(undo);
-  }
-  toast.classList.remove('hidden');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.add('hidden'), 6000);
-}
 
 // --- Saving ---
 const pathRef = (user, path) => ref(db, `users/${user}/logs/${path}`);
@@ -255,7 +232,6 @@ function shiftMonth(delta) {
 // For the Home page, which always deals with today.
 export const todayTotal = (id) => totalFor(todayKey(), id);
 export const describeAmount = formatAmount;
-export { formatNumber };
 export const logToday = (id, amount, time) => logEntry(id, amount, todayKey(), time);
 export const showToday = () => { if (uid) selectDay(todayKey()); };
 
@@ -320,7 +296,7 @@ export function stopLogs() {
 // --- Rendering: calendar screen ---
 function renderCalendarScreen() {
   const waiting = queuedWrites(uid).length;
-  $('sync-status').textContent = `${waiting} ${waiting === 1 ? 'change' : 'changes'} saved on this device, waiting to sync`;
+  $('sync-status').textContent = `${count(waiting, 'change')} saved on this device, waiting to sync`;
   $('sync-status').classList.toggle('hidden', waiting === 0 || navigator.onLine);
   renderQuickLog();
   renderMonth();
@@ -331,8 +307,7 @@ function renderCalendarScreen() {
 function renderQuickLog() {
   const day = activeDay();
   $('quick-log-title').textContent = dayLabel(day);
-  $('quick-log-date').textContent = day === todayKey()
-    ? parseDay(day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long' }) : '';
+  $('quick-log-date').textContent = day === todayKey() ? fullDate(day) : '';
   const list = activeSeries();
   $('series-empty-state').classList.toggle('hidden', list.length > 0 || !server.series);
 
@@ -377,8 +352,7 @@ function buildQuickLogCards(list) {
       btn.addEventListener('click', () => logEntry(id, amount, activeDay()));
       return btn;
     });
-    const more = el('button', { type: 'button', className: 'icon-btn', ariaLabel: `Log another amount of ${s.name}` });
-    more.innerHTML = '<svg class="icon"><use href="#i-pencil"/></svg>';
+    const more = el('button', { type: 'button', className: 'icon-btn', ariaLabel: `Log another amount of ${s.name}` }, icon('pencil'));
     more.addEventListener('click', () => {
       if (!other.classList.toggle('hidden')) input.focus();
     });
@@ -398,7 +372,7 @@ function buildQuickLogCards(list) {
 function renderMonth() {
   const first = parseDay(`${viewMonth}-01`);
   const today = todayKey();
-  $('month-title').textContent = first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  $('month-title').textContent = monthName(`${viewMonth}-01`);
   $('month-next').disabled = viewMonth >= today.slice(0, 7);
 
   const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
@@ -472,7 +446,7 @@ function paymentRow(entry, day) {
       el('span', { className: 'entry-name', textContent: entry.title }), ' ',
       el('span', { className: 'entry-time', textContent: formatTime(entry.at) })
     ),
-    el('strong', { textContent: entry.amount ? entry.amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' }) : '' }),
+    el('strong', { textContent: entry.amount ? formatINR(entry.amount) : '' }),
     edit
   );
 }
@@ -513,7 +487,7 @@ function renderWeek() {
   if (note) return;
 
   const head = el('li', { className: 'week-row week-days', ariaHidden: 'true' }, el('span'), el('div', { className: 'week-cells' }, ...days.map((day) => {
-    const name = el('span', { textContent: parseDay(day).toLocaleDateString('en-GB', { weekday: 'narrow' }) });
+    const name = el('span', { textContent: weekdayLetter(day) });
     name.classList.toggle('today', day === today);
     return name;
   })));
@@ -545,7 +519,7 @@ function renderWeek() {
     if (kind === 'left') {
       const taps = s.askAmount ? null : tapsFor(left, s.amounts);
       const size = taps && (s.unit || taps.amount !== 1) ? ` of ${formatAmount(taps.amount, s.unit)}` : '';
-      return row(`${s.name}: ${formatAmount(left, s.unit)} left today`, taps ? `${taps.count} ${taps.count === 1 ? 'tap' : 'taps'}${size}.` : '');
+      return row(`${s.name}: ${formatAmount(left, s.unit)} left today`, taps ? `${count(taps.count, 'tap')}${size}.` : '');
     }
     const verb = `${s.name} ${s.goal ? 'goal met' : 'logged'}`;
     if (met === past.length) return row(`${verb} every day${past.length < 7 ? ' so far' : ''}`, `${met} out of ${past.length} ${thisWeek ? 'this week' : 'that week'}.`);

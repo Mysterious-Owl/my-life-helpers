@@ -1,13 +1,15 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { getDatabase, forceWebSockets, ref, push, onValue, remove, update, set } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
-import { startLogs, stopLogs, showToast, onSeriesChange, editSeries, colorOf, todayTotal, describeAmount, formatNumber, logToday, showToday, showWeek, hideWeek } from "/logs.js";
+import { $, showToast, closeDialogs, escapeHtml, iconHtml, count, formatNumber, formatINR, shortINR, shortDate, weekdayDate } from "/ui.js";
+import { native, canOpenApps, setupApps, renderApps, refreshApps, loadInstalledApps, selectBankApp, appName, openApp } from "/apps.js";
+import { startLogs, stopLogs, onSeriesChange, editSeries, colorOf, todayTotal, describeAmount, logToday, showToday, showWeek, hideWeek } from "/logs.js";
 import { dayKey, addDays, daysBetween, billDates, newBillDates, expectedBill, dueStrip, URGENT_DAYS } from "/bills.js";
 import { startTasks, stopTasks, onTasksChange, openTask, openList } from "/todo.js";
 import { describeOpen } from "/tasks.js";
 import { paise, addMoney, netOf, groupDeals, originalAmount, splitPayment } from "/deals.js";
 
-// Your web app's Firebase configuration
+// Public by design: the login and database.rules.json protect the data.
 const firebaseConfig = {
   apiKey: "AIzaSyAbK97QU1v2D2Nnp4lCGaVQcSZKOFdngqg",
   authDomain: "my-life-helpers.firebaseapp.com",
@@ -25,13 +27,6 @@ const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, brow
 forceWebSockets(); // the older way to connect loads scripts, which the rules in firebase.json block
 const db = getDatabase(app);
 
-const $ = (id) => document.getElementById(id);
-
-// Present only inside the Android app, which needs the login for widgets and reminders.
-const native = window.LifeHelpers;
-// Versions before 2.3 cannot open other apps.
-const canOpenApps = typeof native?.openApp === 'function';
-
 // State
 let currentUser = null;
 let authKnown = false; // true once Firebase has checked the saved login
@@ -39,7 +34,6 @@ let creditCards = {};
 let people = {};
 let reminders = { graceDays: 3, alarmTime: '18:00' };
 let quickButtons = null; // null until chosen; the widget then shows the first eight series
-let myApps = {}; // { name, package } for an Android app, { name, url } for a website
 let bills = {};
 let deals = {};
 let logSeries = [];
@@ -49,7 +43,11 @@ let editingCardId = null;
 let editingPersonId = null;
 let unsubscribe = [];
 
+const cardLabel = (card) => `${card.name} (${card.bank})`;
+const shortBank = (card) => card.bank.replace(/ Bank$/, '');
+
 const userRef = (path) => ref(db, `users/${currentUser.uid}/${path}`);
+setupApps((path) => currentUser && userRef(path), () => renderCards());
 
 // --- Routing ---
 const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/week': 'week', '/tasks': 'tasks', '/cards': 'cards', '/people': 'people', '/config': 'config' };
@@ -73,7 +71,7 @@ function handleRoute() {
     section = path === '/config/apps' ? 'apps' : null;
     window.history.replaceState({}, "", path);
   }
-  document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
+  closeDialogs();
 
   $('login-screen').classList.toggle('hidden', signedIn || !authKnown);
   $('navbar').classList.toggle('hidden', !signedIn);
@@ -238,8 +236,7 @@ function takeConfig(data) {
   people = data.people || {};
   reminders = { graceDays: 3, alarmTime: '18:00', ...data.reminders };
   quickButtons = data.quickButtons || null;
-  myApps = data.apps || {};
-  renderApps();
+  renderApps(data.apps || {});
   renderConfig();
   renderHomeLog();
   renderSelects();
@@ -274,7 +271,7 @@ function fillCardForm(id) {
   $('card-dialog-title').textContent = card ? card.name : 'Add a card';
   $('config-cc-remove').classList.toggle('hidden', !card);
   loadInstalledApps();
-  if (canOpenApps) selectApp($('config-cc-app'), card?.app, card?.bank);
+  if (canOpenApps) selectBankApp(card);
   if (!card) return;
   $('config-cc-name').value = card.name;
   $('config-cc-bank').value = card.bank;
@@ -329,7 +326,7 @@ $('config-reminders-form').addEventListener('change', async () => {
 function removeConfig(path) {
   if (!confirm('Remove this configuration? Active transactions will lose their name reference.')) return;
   remove(userRef(`config/${path}`));
-  document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
+  closeDialogs();
 }
 $('config-cc-remove').addEventListener('click', () => removeConfig(`creditCards/${editingCardId}`));
 $('config-person-remove').addEventListener('click', () => removeConfig(`people/${editingPersonId}`));
@@ -344,7 +341,7 @@ function editRow(html, onClick) {
 
 function renderConfig() {
   $('config-cc-list').replaceChildren(...Object.entries(creditCards).map(([id, card]) => editRow(
-    `<span>${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(card.bank.replace(/ Bank$/, ''))}</span></span>
+    `<span>${escapeHtml(card.name)} <span class="item-subtext">${escapeHtml(shortBank(card))}</span></span>
      <small>${card.billDay ? `${ordinal(card.billDay)}, due ${ordinal(card.dueDay)}` : `Due ${ordinal(card.dueDay)}, no bill date`}</small>`,
     () => {
       fillCardForm(id);
@@ -367,126 +364,6 @@ function renderConfig() {
   $('menu-reminders').textContent = `${reminders.graceDays} days, ${reminders.alarmTime}`;
   renderQuickButtons();
 }
-
-// --- My apps ---
-const appIcons = new Map();
-
-// A data URL, or '' if the app is not on this phone
-function appIcon(pkg) {
-  if (!appIcons.get(pkg)) appIcons.set(pkg, native.appIcon(pkg));
-  return appIcons.get(pkg);
-}
-
-// Names come with the list of installed apps, which is slow to read, so they are kept.
-const APP_NAMES = 'app-names';
-let appNames = JSON.parse(localStorage.getItem(APP_NAMES)) || {};
-let namesRequested = false;
-
-function appName(pkg) {
-  if (!appNames[pkg] && !namesRequested) {
-    namesRequested = true;
-    setTimeout(() => {
-      loadInstalledApps();
-      renderCards();
-    });
-  }
-  return appNames[pkg] || 'Bank app';
-}
-
-function openApp(pkg, name) {
-  if (!native.openApp(pkg)) showToast(`${name} is not on this phone`);
-}
-
-// Tapping a row opens the app or website.
-function appRow([id, app]) {
-  const opens = app.url || canOpenApps;
-  const li = document.createElement('li');
-  const open = document.createElement(app.url ? 'a' : 'button');
-  open.className = 'menu-row app-row';
-  const icon = app.url || !canOpenApps ? '' : appIcon(app.package);
-  const image = document.createElement(icon ? 'img' : 'span');
-  image.className = 'app-icon';
-  if (icon) Object.assign(image, { src: icon, alt: '' });
-  else {
-    image.textContent = [...app.name][0].toUpperCase();
-    image.setAttribute('aria-hidden', 'true');
-  }
-  const text = document.createElement('span');
-  text.className = 'item-main';
-  text.innerHTML = `<span class="item-name">${escapeHtml(app.name)}</span>`;
-  const note = app.url ? app.url.replace(/^https?:\/\/([^/]+).*/, '$1')
-    : !opens ? `Opens only from the Android app${native ? ', version 2.3 or later' : ''}`
-      : icon ? '' : 'Not on this phone';
-  if (note) text.innerHTML += `<span class="item-subtext">${escapeHtml(note)}</span>`;
-  open.append(image, text);
-  if (app.url) Object.assign(open, { href: app.url, target: '_blank', rel: 'noopener' });
-  else {
-    Object.assign(open, { type: 'button', disabled: !opens });
-    open.addEventListener('click', () => openApp(app.package, app.name));
-  }
-  const removeBtn = document.createElement('button');
-  Object.assign(removeBtn, { type: 'button', className: 'text-btn danger', textContent: 'Remove' });
-  removeBtn.setAttribute('aria-label', `Remove ${app.name}`);
-  removeBtn.addEventListener('click', () => {
-    if (!navigator.onLine) return showToast('Go online to remove an app.');
-    remove(userRef(`config/apps/${id}`));
-    showToast(`${app.name} removed`, () => set(userRef(`config/apps/${id}`), app));
-  });
-  li.append(open, removeBtn);
-  return li;
-}
-
-function renderApps() {
-  const all = Object.entries(myApps);
-  $('config-app-list').replaceChildren(...all.map(appRow));
-  $('apps-empty').classList.toggle('hidden', all.length > 0);
-  $('menu-apps').textContent = all.length;
-}
-
-let installedApps = null;
-
-// Reading every app's name takes a moment, so only when Settings opens.
-function loadInstalledApps() {
-  if (!canOpenApps || installedApps) return;
-  installedApps = JSON.parse(native.installedApps());
-  appNames = Object.fromEntries(installedApps.map((app) => [app.package, app.name]));
-  localStorage.setItem(APP_NAMES, JSON.stringify(appNames));
-  const options = () => installedApps.map((app) => new Option(app.name, app.package));
-  $('config-app').replaceChildren(new Option('Select app', ''), ...options());
-  $('config-cc-app').replaceChildren(new Option('None', ''), ...options());
-}
-
-function selectApp(select, pkg, name) {
-  select.value = pkg || '';
-  // Keep a choice made on another phone.
-  if (select.selectedIndex < 0) select.append(new Option(`${name} app (not on this phone)`, pkg, false, true));
-}
-
-$('config-app-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!currentUser) return;
-  const { value, text } = $('config-app').selectedOptions[0];
-  $('config-app-form').reset();
-  $('app-dialog').close();
-  if (Object.values(myApps).some((app) => app.package === value)) return showToast(`${text} is already in My apps`);
-  showToast(`${text} added to My apps`);
-  await push(userRef('config/apps'), { name: text, package: value });
-});
-
-$('config-link-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!currentUser) return;
-  const name = $('config-link-name').value.trim();
-  const url = $('config-link-url').value;
-  if (!name) return;
-  $('config-link-form').reset();
-  $('app-dialog').close();
-  showToast(`${name} added to My apps`);
-  await push(userRef('config/apps'), { name, url });
-});
-
-$('config-app-form').classList.toggle('hidden', !canOpenApps);
-$('config-cc-app-group').classList.toggle('hidden', !canOpenApps);
 
 // --- Quick buttons widget (Android) ---
 function renderQuickButtons() {
@@ -553,7 +430,7 @@ function renderSelects() {
     select.options[0].disabled = true;
     if (options.some((option) => option.value === previous)) select.value = previous;
   };
-  fill($('cc-select'), 'Select card', Object.entries(creditCards).map(([id, c]) => new Option(`${c.name} (${c.bank})`, id)));
+  fill($('cc-select'), 'Select card', Object.entries(creditCards).map(([id, c]) => new Option(cardLabel(c), id)));
   fill($('person-select'), 'Select person', Object.entries(people).map(([id, p]) => new Option(p.name, id)));
 }
 
@@ -580,12 +457,11 @@ $('add-cc-bill-form').addEventListener('submit', async (e) => {
   const { billDate } = suggestDates();
   $('add-cc-bill-form').reset();
   $('bill-dialog').close();
-  await push(userRef('transactions/creditCards'), {
-    cardId, amount, billDate, dueDate, dateAdded: new Date().toISOString(), isPaid: false
-  });
+  await pushBill({ cardId, amount, billDate, dueDate });
 });
 
-const cardLabel = (card) => `${card.name} (${card.bank})`;
+const pushBill = (bill) => push(userRef('transactions/creditCards'), { ...bill, dateAdded: new Date().toISOString(), isPaid: false });
+
 
 function unpaidBills() {
   return Object.entries(bills).filter(([, bill]) => !bill.isPaid).map(([id, bill]) => {
@@ -615,6 +491,12 @@ function dueStatus(dueDate) {
   return graceEnd > today ? `Grace till ${shortDate(graceEnd)}` : `Was due ${shortDate(dueDate)}`;
 }
 
+// What a row offers for a bill without an amount
+const amountInput = (cardId, label) =>
+  `<input type="number" class="amount-input" data-card="${escapeHtml(cardId)}" min="0" step="0.01" inputmode="decimal" enterkeyhint="done" placeholder="₹ Amount" aria-label="${escapeHtml(label)} bill amount">`;
+const noBillButton = (label) =>
+  `<button type="button" class="no-bill" title="No bill" aria-label="No ${escapeHtml(label)} bill this time">${iconHtml('none')}</button>`;
+
 // On Cards, two lines: card, bank and due date, then amount, bank app and "no bill".
 // On Home a short row: card and due date, then the amount. Tapping it opens the edit form.
 function billRow(due, short = false) {
@@ -627,15 +509,15 @@ function billRow(due, short = false) {
     ${paidButton(`Mark ${label} bill paid`)}
     <div class="bill-line">
       <span class="bill-name">${escapeHtml(card.name)}</span>
-      <span class="bill-bank">${escapeHtml(card.bank.replace(/ Bank$/, ''))}</span>
+      <span class="bill-bank">${escapeHtml(shortBank(card))}</span>
       <span class="bill-due ${urgent ? 'urgent-text' : ''}">${dueStatus(dueDate)}</span>
     </div>
     <div class="bill-line">
       ${bill
-    ? `<button type="button" class="amount-btn" aria-label="Edit ${escapeHtml(label)} bill of ${formatINR(bill.amount)}">${formatINR(bill.amount)}<svg class="icon"><use href="#i-pencil"/></svg></button>`
-    : `<input type="number" class="amount-input" data-card="${escapeHtml(cardId)}" min="0" step="0.01" inputmode="decimal" enterkeyhint="done" placeholder="₹ Amount" aria-label="${escapeHtml(label)} bill amount">`}
+    ? `<button type="button" class="amount-btn" aria-label="Edit ${escapeHtml(label)} bill of ${formatINR(bill.amount)}">${formatINR(bill.amount)}${iconHtml('pencil')}</button>`
+    : amountInput(cardId, label)}
       ${canOpenApps && card.app ? `<button type="button" class="text-btn open-app">${escapeHtml(appName(card.app))}</button>` : ''}
-      ${bill ? '' : `<button type="button" class="no-bill" title="No bill" aria-label="No ${escapeHtml(label)} bill this time"><svg class="icon"><use href="#i-none"/></svg></button>`}
+      ${bill ? '' : noBillButton(label)}
     </div>
   `;
   // Keeps the focus in the amount box, so a tap here does not also save a half-typed amount.
@@ -665,27 +547,26 @@ function billRow(due, short = false) {
 }
 
 function shortBill({ bill, card, cardId, dueDate }, urgent) {
-  const label = escapeHtml(cardLabel(card));
+  const label = cardLabel(card);
   // The bank only where the name alone could mean two cards
   const twin = Object.values(creditCards).filter(({ name }) => name === card.name).length > 1;
   const text = `
     <span class="item-main">
-      <span class="item-name">${escapeHtml(twin ? cardLabel(card) : card.name)}</span>
+      <span class="item-name">${escapeHtml(twin ? label : card.name)}</span>
       <span class="item-subtext ${urgent ? 'urgent-text' : ''}">${dueDay(dueDate)}</span>
     </span>`;
-  return paidButton(`Mark ${cardLabel(card)} bill paid`) + (bill
+  return paidButton(`Mark ${label} bill paid`) + (bill
     ? `<button type="button" class="deal-btn bill-edit" title="Edit">${text}<span class="item-amount">${shortINR(bill.amount)}</span></button>`
     : `${text}
-      <input type="number" class="amount-input" data-card="${escapeHtml(cardId)}" min="0" step="0.01" inputmode="decimal" enterkeyhint="done" placeholder="₹ Amount" aria-label="${label} bill amount">
-      <button type="button" class="no-bill" title="No bill" aria-label="No ${label} bill this time"><svg class="icon"><use href="#i-none"/></svg></button>`);
+      ${amountInput(cardId, label)}
+      ${noBillButton(label)}`);
 }
 
 // "Due tomorrow", or "Sat 2 Jan"
 function dueDay(dueDate) {
   const days = daysBetween(dayKey(new Date()), dueDate);
   if (days < 1) return dueStatus(dueDate);
-  return days === 1 ? 'Due tomorrow'
-    : new Date(`${dueDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  return days === 1 ? 'Due tomorrow' : weekdayDate(dueDate);
 }
 
 // Redraws a list of bills without losing an amount that is being typed.
@@ -704,9 +585,7 @@ function drawBills(list, rows) {
 }
 
 function addBill({ cardId, card, billDate, dueDate }, amount) {
-  const bill = push(userRef('transactions/creditCards'), {
-    cardId, amount, billDate, dueDate, dateAdded: new Date().toISOString(), isPaid: false
-  });
+  const bill = pushBill({ cardId, amount, billDate, dueDate });
   showToast(`${cardLabel(card)}: ${formatINR(amount)} added`, () => remove(bill));
 }
 
@@ -740,11 +619,11 @@ function renderPending() {
   const next = soon.slice(0, Math.max(1, HOME_BILLS - late.length));
   const rows = next.map((bill) => billRow(bill, true));
   const more = due.length - late.length - next.length;
-  if (more) rows.push(linkRow(`<b>${more} ${late.length || next.length ? 'more ' : ''}${more === 1 ? 'bill' : 'bills'}</b>`, '/cards'));
+  if (more) rows.push(linkRow(`<b>${count(more, late.length || next.length ? 'more bill' : 'bill')}</b>`, '/cards'));
   const open = Object.values(deals).filter((deal) => !deal.isPaid);
   if (open.length) {
     const net = netOf(open);
-    rows.push(linkRow(`<b>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</b> <span class="item-subtext">${net < 0 ? 'you owe' : 'owed'} ${shortINR(Math.abs(net))} net</span>`, '/people'));
+    rows.push(linkRow(`<b>${count(open.length, 'open deal')}</b> <span class="item-subtext">${net < 0 ? 'you owe' : 'owed'} ${shortINR(Math.abs(net))} net</span>`, '/people'));
   }
   const todo = describeOpen(openTasks, dayKey(new Date()));
   if (todo.count) rows.push(linkRow(`<b>${todo.count} to do</b>${todo.now ? ` <span class="urgent-text">${todo.now} for today</span>` : ''}`, '/tasks'));
@@ -757,13 +636,13 @@ function renderPending() {
   const noAmount = due.filter(({ bill }) => !bill).length;
   $('home-title').textContent = !billsLoaded ? 'Home'
     : total ? `${shortINR(total)} to pay`
-      : due.length ? `${due.length} ${due.length === 1 ? 'bill' : 'bills'} to pay` : todo.count ? 'No bills to pay' : 'All clear';
+      : due.length ? `${count(due.length, 'bill')} to pay` : todo.count ? 'No bills to pay' : 'All clear';
   $('home-more').textContent = !noAmount ? '' : total ? `plus ${noAmount} without amount` : 'no amount yet';
 }
 
 // One line that opens another page
 function linkRow(html, path) {
-  const li = editRow(`<span>${html}</span><svg class="icon"><use href="#i-right"/></svg>`, () => navigateTo(path));
+  const li = editRow(`<span>${html}</span>${iconHtml('right')}`, () => navigateTo(path));
   li.firstElementChild.classList.add('link-row');
   return li;
 }
@@ -883,7 +762,7 @@ function personRow(group) {
           <span class="item-subtext">${single ? escapeHtml(open[0][1].remarks || 'No remarks') : `${open.length} deals`}</span>
         </span>
         <span class="item-amount ${amountClass(net)}">${net ? signedINR(net) : shortINR(0)}</span>
-        <svg class="icon"><use href="#i-down"/></svg>
+        ${iconHtml('down')}
       </summary>
       <ul class="person-deals"></ul>
       <div class="button-row">
@@ -990,7 +869,7 @@ function loadTransactions() {
 
 // --- Paid: the transaction and its calendar log change together ---
 function paidButton(label) {
-  return `<button type="button" class="paid-btn" aria-label="${escapeHtml(label)}" title="Mark as paid"><svg class="icon"><use href="#i-check"/></svg></button>`;
+  return `<button type="button" class="paid-btn" aria-label="${escapeHtml(label)}" title="Mark as paid">${iconHtml('check')}</button>`;
 }
 
 async function markPaid(kind, id, txn, title, isNew = false) {
@@ -1106,9 +985,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden || !currentUser) return;
   renderCards();
   renderHomeLog();
-  // An app may have been installed or removed meanwhile.
-  renderApps();
-  installedApps = null;
+  refreshApps();
 });
 
 // --- Updates of the Android app (the website updates itself) ---
@@ -1143,32 +1020,8 @@ const lastUser = localStorage.getItem(LAST_USER);
 if (lastUser) startSession({ uid: lastUser });
 
 // --- Utilities ---
-function shortDate(key) {
-  return new Date(`${key}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
-
 function ordinal(day) {
   const n = Number(day);
   const suffix = n > 10 && n < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
   return `${n}${suffix}`;
-}
-
-function formatINR(amount) {
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount);
-}
-
-// Without ".00", for titles and other tight places
-function shortINR(amount) {
-  return formatINR(amount).replace(/\.00$/, '');
-}
-
-function escapeHtml(unsafe) {
-  if (!unsafe) return '';
-  return unsafe
-    .toString()
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
 }

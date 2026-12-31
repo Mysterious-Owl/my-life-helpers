@@ -60,8 +60,7 @@ class TaskActivity : Activity() {
                 return
             }
             Store.get(this).addTask(text, date?.toString(), list.takeIf { it != TodoRows.MAIN })
-            Widgets.renderAll(this)
-            SyncJob.schedule(this)
+            Widgets.changed(this)
             Toast.makeText(this, "$text added", Toast.LENGTH_SHORT).show()
             finish()
         }

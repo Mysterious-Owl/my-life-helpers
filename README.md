@@ -1,57 +1,87 @@
-# Opu
+# <img src="public/icon-192.png" width="40" alt=""> Opu
 
-A suite of lightweight, frontend-only web applications powered by Firebase.
+Card bills, a to-do list, money between people, and a calendar for daily habits, in one small app. It is a website you can install, plus an Android app that adds widgets, reminders and an alarm.
 
-## First App: Cards & People
+- **No framework, no build step:** plain JavaScript, HTML and CSS on Firebase.
+- **Opens at once and offline:** habits and to-dos can be added without internet and are sent later.
+- **Private:** only people you add in the Firebase console can log in, and each sees only their own data.
 
-A simple tool to track credit card bills and personal debts. 
-- Add debts with a title, category, due date, amount, and remarks.
-- See what each person owes, open a person to see the single deals, settle them all or record a part payment.
-- View total debt amount grouped by category.
-- Built without any heavy frontend frameworks (Vanilla JS, HTML, CSS).
-- Only accessible by users created in the Firebase console.
+The app was called My Life Helpers before version 2.9, and some technical names still are.
 
-## Second App: Calendar & Logging
+## What it does
 
-Switch on ready-made series (water, walk, coffee...) or create your own in Settings, log them with one tap on `/calendar`, and tap any day to see what happened. **This week** (`/week`) shows which goals you met and what is left today.
+| Page | |
+|---|---|
+| **Home** | What has to be paid or done next, and one-tap buttons to log something |
+| **Calendar** | What was logged on each day. **This week** shows which goals were met and what is left today |
+| **To-do** | One or more lists, with details, a date and a star for each to-do |
+| **Cards** | Credit card bills by due date, with grace days. A tick marks a bill as paid and adds it to the calendar |
+| **People** | Who owes whom, with part payments and one tap to settle all |
+| **Settings** | Things to log, cards, people, reminders, widgets, and links to your other apps |
 
-**On your phone:** open the site in Chrome, then menu -> "Add to Home screen" -> Install. Long-press the app icon and drag **Log Water** onto the home screen: each tap logs the first one-tap amount of the series named "Water". `/calendar?add=<series name in lowercase, spaces as dashes>` does the same for any series.
+**Things to log** can be ready-made (water, walk, coffee...) or your own, with a unit, a daily goal and one-tap amounts.
 
-**Offline:** after the first online visit the app opens without internet. Logs are saved on the device and sync when the app is next open with a connection. Finance still needs internet.
+**Without internet** the bills, deals and settings show the last known state but cannot be changed, so nothing is paid twice.
 
-**Android app:** `android/` (Android 12+) shows the website's own screens and adds what a website cannot do: a single series widget, an 8-button widget, widgets for card bills and to-dos (with previews in Settings, 2.7 or later), bill notifications and the bill alarm. Website changes reach it without a new install. Download it from the [latest release](https://github.com/Mysterious-Owl/my-life-helpers/releases/latest), or build it with `cd android && ./gradlew assembleRelease` (needs the Android SDK and JDK 17+); the APK is in `app/build/outputs/apk/release/`. It is signed with the debug key of the computer that builds it, so build updates on the same computer. Your own build does not install over a downloaded one.
+## Install
 
-**To-do:** `/tasks` has one or more lists, with details, a date and a star for each to-do, and a Completed section. The to-do widget shows all lists or one; tap its title to choose. It works offline like the logs. The order is set in `public/tasks.js` and mirrored in `android/.../WidgetRows.kt`; change both together. To-dos live under `users/{uid}/tasks`, lists under `users/{uid}/taskLists`.
+**Website:** open it in Chrome, then menu, **Add to Home screen**, **Install**. Long-press the icon and drag **Log Water** out for a button that logs the first amount of "Water". `/calendar?add=<name in lowercase, dashes for spaces>` does the same for anything else you log.
 
-**My apps:** Settings, then My apps opens your other apps and websites. Android apps open only from the Android app (2.3 or later). A card can also have a bank app, which its unpaid bills then open.
+**Android 12 or later:** download the app from the [latest release](https://github.com/Mysterious-Owl/my-life-helpers/releases/latest). It finds later versions by itself under **App update** in Settings. It adds:
 
-**Card bills:** each card has a bill day and a due day. A bill can be paid until the due date plus the grace days in Settings (3 by default). The rules are in `public/bills.js` and mirrored in `android/.../Bills.kt`; change both together. The Android app reminds you 2 days before the due date, on the day, and each morning a bill is late, with or without an amount.
+- widgets for card bills, to-dos, up to eight log buttons, and a single thing to log
+- a notification 2 days before a bill is due, on the day, and each morning it is late
+- an alarm on the last grace day, at 18:00 unless you change it
 
-**Part payments:** an open deal's `amount` is what is still left. Each part payment is a settled deal with `partOf` set to the open one (see `public/deals.js`).
+## How it is built
 
-**Tests:** `node --test tests/*.mjs` for the website, `./gradlew testReleaseUnitTest` in `android/` for the app.
+The Android app shows the website, so a change to `public/` reaches it without a new version. Only the widgets, reminders and updates are Kotlin.
 
-Logs live under `users/{uid}/logs` and are covered by the existing database rules.
+| File in `public/` | |
+|---|---|
+| `app.js` | Login, pages, Home, cards, people and settings |
+| `logs.js`, `week.js` | Calendar, things to log, and the weekly view |
+| `todo.js`, `tasks.js` | To-do screen, and its rules |
+| `bills.js`, `deals.js` | Rules for bill dates, and for money between people |
+| `apps.js` | My apps, and the bank apps of cards |
+| `ui.js` | What the screens share: elements, messages, amounts and dates |
+| `log-store.js` | The copy on the device, and changes that wait to be sent |
+| `sw.js` | Opens the app offline |
 
-## Setup Instructions
+- **New files:** add a new file to `SHELL` in `sw.js`, or it will be missing offline. Change `CACHE` there with every release. Users get a new version on the second start.
+- **Rules that exist twice:** the widgets need some rules in Kotlin too. Change both together:
+  - bill dates: `public/bills.js` and `android/.../Bills.kt`
+  - to-do order and lists: `public/tasks.js` and `android/.../WidgetRows.kt`
+- **Part payments:** the `amount` of an open deal is what is still left. Each part payment is a settled deal with `partOf` set to the open one.
 
-1. **Firebase Project Setup**:
-   - Create a project in the [Firebase Console](https://console.firebase.google.com/).
-   - Enable **Authentication** and choose **Email/Password** as the sign-in method.
-   - Enable **Realtime Database** and set the rules from `database.rules.json`.
-   - In Project Settings, find your Web App configuration (API Key, Auth Domain, etc.).
-2. **Configure App**:
-   - Open `public/app.js` and replace the `firebaseConfig` object placeholder with your actual Firebase config.
-3. **Running Locally**:
-   - You can serve the `public/` directory using any local web server (like `npx serve public`).
-4. **Deployment**:
-   - Install Firebase CLI: `npm install -g firebase-tools`
-   - Login to Firebase: `firebase login`
-   - Initialize project (if not already done): `firebase init hosting`
-   - Deploy: `firebase deploy --only hosting`
+Everything is stored in the Realtime Database under `users/{uid}`:
 
-## User Management
-As per the requirements, registration is disabled in the frontend. To add a user:
-1. Go to Firebase Console -> Authentication -> Users tab.
-2. Click "Add User" and enter an email and password.
-3. The user can now use those credentials to log into the app.
+| Path | |
+|---|---|
+| `config` | Cards, people, reminders, log buttons and My apps |
+| `transactions` | `creditCards` (bills) and `personalDeals` |
+| `logs` | `series` (things to log) and `entries` by day |
+| `tasks`, `taskLists` | To-dos and their lists |
+
+## Set up your own
+
+1. Create a project in the [Firebase console](https://console.firebase.google.com/). Turn on **Authentication** with **Email/Password**, and **Realtime Database** with the rules from `database.rules.json`, which keep each user's data private.
+2. Put your web app's configuration in `firebaseConfig` in `public/app.js`, and the same key and addresses in `android/app/build.gradle.kts`.
+3. Put your project's ID in `.firebaserc`, then deploy the website:
+   ```
+   npm install -g firebase-tools
+   firebase login
+   firebase deploy --only hosting
+   ```
+4. Add each user in the Firebase console under Authentication, **Users**, **Add user**. There is no sign-up page.
+
+To try the website on your computer, run `firebase serve --only hosting`. It uses the live database. In this repository, every push to `master` deploys the website.
+
+**Android app:** `cd android && ./gradlew assembleRelease` (needs the Android SDK and JDK 17 or later). The APK is in `app/build/outputs/apk/release/`. It is signed with the debug key of your computer, so build updates on the same one. It does not install over a downloaded version. **App update** looks at this repository's releases; change `LATEST` in `Updates.kt` for your own.
+
+## Tests
+
+```
+node --test tests/*.mjs                      # website
+cd android && ./gradlew testReleaseUnitTest  # Android app
+```

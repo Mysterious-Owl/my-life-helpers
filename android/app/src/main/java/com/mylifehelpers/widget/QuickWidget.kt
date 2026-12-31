@@ -1,21 +1,11 @@
 package com.mylifehelpers.widget
 
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.view.View
 import android.widget.RemoteViews
 
 /** Up to eight buttons, chosen in Settings. A tap logs at once, or asks first if the series is set to. */
-class QuickWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        Widgets.renderAll(context)
-        SyncJob.schedule(context)
-        SyncJob.keepUp(context)
-    }
-
-    override fun onDisabled(context: Context) = SyncJob.keepUp(context)
-
+class QuickWidget : Widget() {
     companion object {
         fun render(context: Context): RemoteViews {
             val store = Store.get(context)

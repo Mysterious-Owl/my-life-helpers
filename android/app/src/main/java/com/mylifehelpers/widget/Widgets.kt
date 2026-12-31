@@ -19,6 +19,18 @@ import android.widget.RemoteViews
 import java.time.LocalDate
 import java.time.ZoneId
 
+/** What every widget does when it is added, updated or removed. */
+abstract class Widget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        Widgets.changed(context)
+        SyncJob.keepUp(context)
+    }
+
+    override fun onDeleted(context: Context, ids: IntArray) = ids.forEach(Store.get(context)::removeWidget)
+
+    override fun onDisabled(context: Context) = SyncJob.keepUp(context)
+}
+
 /** What the widgets share. */
 object Widgets {
     const val ACTION_LOG = "com.mylifehelpers.widget.LOG"
@@ -29,10 +41,13 @@ object Widgets {
     const val EXTRA_CONFIRM = "confirm"
     val DARK = 0xFF141518.toInt()
 
-    private const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    /** For the small windows a widget opens: each time a new one, apart from the app itself. */
+    const val WINDOW = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
 
     /** The names that the website uses in window.LifeHelpers.addWidget. */
-    val KINDS: Map<String, Class<out AppWidgetProvider>> = mapOf(
+    val KINDS: Map<String, Class<out Widget>> = mapOf(
         "bills" to BillsWidget::class.java, "todo" to TodoWidget::class.java,
         "quick" to QuickWidget::class.java, "single" to LogWidget::class.java)
 
@@ -59,17 +74,24 @@ object Widgets {
         return bitmap
     }
 
+    /** After a tap: shows it at once, then sends it. */
+    fun changed(context: Context) {
+        renderAll(context)
+        SyncJob.schedule(context)
+    }
+
     fun renderAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
-        val single = manager.getAppWidgetIds(ComponentName(context, LogWidget::class.java))
-        val quick = manager.getAppWidgetIds(ComponentName(context, QuickWidget::class.java))
-        single.forEach { manager.updateAppWidget(it, LogWidget.render(context, it)) }
-        quick.forEach { manager.updateAppWidget(it, QuickWidget.render(context)) }
-        for (kind in ListWidget.Kind.entries) {
-            val ids = manager.getAppWidgetIds(ComponentName(context, kind.widget))
-            ids.forEach { manager.updateAppWidget(it, ListWidget.render(context, kind, it)) }
-        }
-        if (!any(context)) return
+        var any = false
+        fun show(widget: Class<out Widget>, render: (Int) -> RemoteViews) =
+            manager.getAppWidgetIds(ComponentName(context, widget)).forEach {
+                manager.updateAppWidget(it, render(it))
+                any = true
+            }
+        show(LogWidget::class.java) { LogWidget.render(context, it) }
+        show(QuickWidget::class.java) { QuickWidget.render(context) }
+        for (kind in ListWidget.Kind.entries) show(kind.widget) { ListWidget.render(context, kind, it) }
+        if (!any) return
 
         // Totals start again at midnight, and "today" is another day.
         val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -94,7 +116,7 @@ object Widgets {
     /** Opens the "how much, what time" window. An [amount] of 0 means it was not chosen yet. */
     fun ask(context: Context, seriesId: String, amount: Double = 0.0): PendingIntent =
         PendingIntent.getActivity(context, 0, Intent(context, EntryActivity::class.java).forSeries(seriesId, amount)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK), IMMUTABLE)
+            .addFlags(WINDOW), IMMUTABLE)
 
     fun tint(views: RemoteViews, id: Int, color: Int, strength: Float) =
         views.setColorInt(id, "setColorFilter", mix(color, Color.WHITE, strength), mix(color, DARK, strength))

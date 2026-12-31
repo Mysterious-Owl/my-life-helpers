@@ -11,12 +11,11 @@ android {
         applicationId = "com.mylifehelpers.widget"
         minSdk = 31
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.10.0"
+        versionCode = 17
+        versionName = "2.10.1"
 
         // Same public web config as public/app.js; access is guarded by login and database rules.
         buildConfigField("String", "API_KEY", "\"AIzaSyAbK97QU1v2D2Nnp4lCGaVQcSZKOFdngqg\"")
-        buildConfigField("String", "AUTH_URL", "\"https://identitytoolkit.googleapis.com\"")
         buildConfigField("String", "TOKEN_URL", "\"https://securetoken.googleapis.com\"")
         buildConfigField("String", "DB_URL", "\"https://my-life-helpers-default-rtdb.firebaseio.com\"")
         buildConfigField("String", "DB_PARAMS", "\"\"")
@@ -35,7 +34,6 @@ android {
         create("local") {
             initWith(getByName("release"))
             applicationIdSuffix = ".local"
-            buildConfigField("String", "AUTH_URL", "\"http://127.0.0.1:9199/identitytoolkit.googleapis.com\"")
             buildConfigField("String", "TOKEN_URL", "\"http://127.0.0.1:9199/securetoken.googleapis.com\"")
             buildConfigField("String", "DB_URL", "\"http://127.0.0.1:9100\"")
             buildConfigField("String", "DB_PARAMS", "\"&ns=my-life-helpers-default-rtdb\"")

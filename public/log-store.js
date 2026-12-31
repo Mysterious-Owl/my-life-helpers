@@ -1,4 +1,5 @@
-// On-device copy of the logs, in localStorage:
+// On-device copy of the logs and the to-dos, in localStorage. The to-dos use "{uid}:tasks" and
+// "{uid}:taskLists" as the uid, which keeps their queues apart (see todo.js).
 //   logs:{uid}:cache:{name}  last data seen from the server ("series" or "YYYY-MM")
 //   logs:{uid}:queue:{path}  a write the server has not confirmed yet (null = delete)
 // One key per queued write, so two open tabs cannot overwrite each other's queue.

@@ -55,8 +55,7 @@ class EntryActivity : Activity() {
                 return
             }
             store.log(series.id, value, time)
-            Widgets.renderAll(this)
-            SyncJob.schedule(this)
+            Widgets.changed(this)
             Toast.makeText(this, "${series.title}: ${series.format(value)} logged", Toast.LENGTH_SHORT).show()
             finish()
         }
