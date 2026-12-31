@@ -22,7 +22,7 @@ import java.security.MessageDigest
  */
 object Updates {
     private const val LATEST = "https://api.github.com/repos/Mysterious-Owl/my-life-helpers/releases/latest"
-    private const val FILE = "MyLifeHelpers-" // how the name of the APK starts
+    private const val FILE = "MyLifeHelpers-" // how the name of the APK starts; installed versions look for it, so it keeps the old app name
     private const val DAY = 24 * 3_600_000L
     private const val MAX_BYTES = 100L shl 20
 

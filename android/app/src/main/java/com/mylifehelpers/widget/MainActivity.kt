@@ -211,7 +211,7 @@ class MainActivity : Activity() {
             val manager = getSystemService(AppWidgetManager::class.java)
             val asked = manager.isRequestPinAppWidgetSupported &&
                 manager.requestPinAppWidget(ComponentName(this@MainActivity, provider), null, null)
-            if (!asked) Toast.makeText(this@MainActivity, "Long-press your home screen, choose Widgets, then My Life Helpers.", Toast.LENGTH_LONG).show()
+            if (!asked) Toast.makeText(this@MainActivity, "Long-press your home screen, choose Widgets, then Opu.", Toast.LENGTH_LONG).show()
         }
     }
 

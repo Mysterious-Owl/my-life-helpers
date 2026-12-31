@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">My Life Helpers</string>
+    <string name="app_name">Opu</string>
     <string name="widget_name">Single series</string>
     <string name="widget_description">Log water or any other series with one tap</string>
     <string name="undo">Undo last log</string>

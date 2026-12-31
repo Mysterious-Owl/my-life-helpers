@@ -1,4 +1,4 @@
-# My Life Helpers
+# Opu
 
 A suite of lightweight, frontend-only web applications powered by Firebase.
 
