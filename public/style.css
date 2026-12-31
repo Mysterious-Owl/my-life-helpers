@@ -113,6 +113,10 @@ input:not([type=radio], [type=checkbox]), select {
   border: 1px solid var(--line); border-radius: 12px;
   background: var(--field); color: var(--ink); font: inherit;
 }
+textarea {
+  display: block; width: 100%; padding: 0.625rem 0.875rem; resize: vertical;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--field); color: var(--ink); font: inherit;
+}
 input::placeholder { color: var(--muted); opacity: 0.8; }
 input[type=number] { appearance: textfield; }
 input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { appearance: none; }
@@ -360,6 +364,20 @@ dialog h2 { margin-bottom: 1rem; font-size: 1.5rem; }
   display: grid; place-items: center; flex: none; width: 40px; height: 36px; margin-left: auto;
   border: 0; background: none; color: var(--muted); cursor: pointer;
 }
+
+/* To-do */
+.rows > .task { min-height: 60px; }
+.task .paid-btn { width: 40px; height: 40px; }
+.task .deal-btn { min-height: 59px; padding: 0.375rem 0; }
+.task .item-main > span { display: block; }
+.task .item-main .task-notes { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; }
+.task-date { font-size: 0.875rem; }
+.task.done .item-name { color: var(--muted); text-decoration: line-through; font-weight: 500; }
+.task.done .paid-btn { border-color: var(--success); background: var(--success); color: var(--bg); }
+.star { margin-right: -0.625rem; color: var(--muted); }
+.star[aria-pressed=true] { color: #d99a00; }
+.star[aria-pressed=true] .icon { fill: currentColor; }
+#task-done { margin-top: 1rem; }
 
 /* Row actions */
 .row-actions { display: flex; flex: none; margin-right: -0.5rem; }

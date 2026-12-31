@@ -1,13 +1,13 @@
 // Opens the app from the copy on the device, so it never waits for the internet.
 // After each start all files are checked together, and new ones are used from the
 // next start on.
-const CACHE = 'shell-v7';
+const CACHE = 'shell-v8';
 const CHECK_AFTER_MS = 4000; // once the page has loaded its own files and data
 
 // Keep the version in step with the imports in app.js and logs.js.
 const FIREBASE = 'https://www.gstatic.com/firebasejs/13.5.1';
 const SHELL = [
-  '/index.html', '/style.css', '/app.js', '/logs.js', '/log-store.js', '/bills.js', '/deals.js', '/week.js', '/manifest.webmanifest',
+  '/index.html', '/style.css', '/app.js', '/logs.js', '/log-store.js', '/bills.js', '/deals.js', '/week.js', '/todo.js', '/tasks.js', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/icon-water-192.png',
   `${FIREBASE}/firebase-app.js`, `${FIREBASE}/firebase-auth.js`, `${FIREBASE}/firebase-database.js`
 ];

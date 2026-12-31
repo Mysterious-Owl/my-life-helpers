@@ -3,6 +3,8 @@ import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, sig
 import { getDatabase, forceWebSockets, ref, push, onValue, remove, update, set } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
 import { startLogs, stopLogs, showToast, onSeriesChange, editSeries, colorOf, todayTotal, describeAmount, formatNumber, logToday, showToday, showWeek, hideWeek } from "/logs.js";
 import { dayKey, addDays, daysBetween, billDates, newBillDates, expectedBill, dueStrip, URGENT_DAYS } from "/bills.js";
+import { startTasks, stopTasks, onTasksChange, openTask } from "/todo.js";
+import { describeOpen } from "/tasks.js";
 import { paise, addMoney, netOf, groupDeals, originalAmount, splitPayment } from "/deals.js";
 
 // Your web app's Firebase configuration
@@ -41,6 +43,7 @@ let myApps = {}; // { name, package } for an Android app, { name, url } for a we
 let bills = {};
 let deals = {};
 let logSeries = [];
+let openTasks = []; // [id, task] of what is still to do
 let billsLoaded = false;
 let editingCardId = null;
 let editingPersonId = null;
@@ -49,7 +52,7 @@ let unsubscribe = [];
 const userRef = (path) => ref(db, `users/${currentUser.uid}/${path}`);
 
 // --- Routing ---
-const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/week': 'week', '/cards': 'cards', '/people': 'people', '/apps': 'apps', '/config': 'config' };
+const SCREENS = { '/home': 'home', '/calendar': 'calendar', '/week': 'week', '/tasks': 'tasks', '/cards': 'cards', '/people': 'people', '/apps': 'apps', '/config': 'config' };
 
 const SETTINGS = ['series', 'buttons', 'cards', 'reminders', 'people', 'apps'];
 
@@ -114,6 +117,7 @@ const beforeOpen = {
   'person-dialog': () => fillPersonForm(null),
   'app-dialog': () => loadInstalledApps(),
   'series-dialog': () => editSeries(null),
+  'task-dialog': () => openTask(null),
 };
 document.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', () => {
   btn.closest('dialog')?.close();
@@ -137,6 +141,7 @@ function startSession(user) {
   loadConfig();
   loadTransactions();
   startLogs(db, user.uid, editPayment);
+  startTasks(db, user.uid);
 }
 
 function endSession() {
@@ -147,6 +152,7 @@ function endSession() {
   localStorage.removeItem(SAVED_CONFIG);
   localStorage.removeItem(SAVED_MONEY);
   stopLogs();
+  stopTasks();
 }
 
 onAuthStateChanged(auth, (user) => {
@@ -514,9 +520,17 @@ onSeriesChange((list) => {
   notifyNative();
 });
 
+onTasksChange((open) => {
+  openTasks = open;
+  renderPending();
+});
+
 if (native) {
   $('add-widgets').classList.remove('hidden');
   $('add-quick-widget').addEventListener('click', () => native.addWidget('quick'));
+  // Versions before 2.6 do not have this one.
+  $('add-todo-widget').classList.toggle('hidden', typeof native.tasks !== 'function');
+  $('add-todo-widget').addEventListener('click', () => native.addWidget('todo'));
   $('add-single-widget').addEventListener('click', () => native.addWidget('single'));
 } else {
   $('get-app-note').classList.remove('hidden');
@@ -722,6 +736,8 @@ function renderPending() {
     const net = netOf(open);
     rows.push(linkRow(`<b>${open.length} open ${open.length === 1 ? 'deal' : 'deals'}</b> <span class="item-subtext">${net < 0 ? 'you owe' : 'owed'} ${shortINR(Math.abs(net))} net</span>`, '/people'));
   }
+  const todo = describeOpen(openTasks, dayKey(new Date()));
+  if (todo.count) rows.push(linkRow(`<b>${todo.count} to do</b>${todo.now ? ` <span class="urgent-text">${todo.now} for today</span>` : ''}`, '/tasks'));
   drawBills($('home-late'), late.map((bill) => billRow(bill, true)));
   drawBills($('home-pending'), rows);
   renderStrip(days, soon);
@@ -731,7 +747,7 @@ function renderPending() {
   const noAmount = due.filter(({ bill }) => !bill).length;
   $('home-title').textContent = !billsLoaded ? 'Home'
     : total ? `${shortINR(total)} to pay`
-      : due.length ? `${due.length} ${due.length === 1 ? 'bill' : 'bills'} to pay` : 'All clear';
+      : due.length ? `${due.length} ${due.length === 1 ? 'bill' : 'bills'} to pay` : todo.count ? 'No bills to pay' : 'All clear';
   $('home-more').textContent = !noAmount ? '' : total ? `plus ${noAmount} without amount` : 'no amount yet';
 }
 

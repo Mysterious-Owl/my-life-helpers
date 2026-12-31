@@ -17,6 +17,8 @@
   <link rel="modulepreload" href="/bills.js">
   <link rel="modulepreload" href="/deals.js">
   <link rel="modulepreload" href="/week.js">
+  <link rel="modulepreload" href="/todo.js">
+  <link rel="modulepreload" href="/tasks.js">
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin>
 </head>
 <body>
@@ -36,6 +38,8 @@
     <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.6"/><path d="M12 7v6.5M9.3 11l2.7 2.7 2.7-2.7"/></symbol>
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4.500H6.500a1.500 1.500 0 00-1.500 1.500v12a1.500 1.500 0 001.500 1.500H14M10.500 12H20M16.500 8.500L20 12l-3.500 3.500"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-todo" viewBox="0 0 24 24"><path d="M3.5 6.500l1.800 1.800L8.500 5M3.500 16.500l1.800 1.800 3.200-3.300M12.500 7H20.500M12.500 17H20.500"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.800l2.600 5.200 5.700.800-4.100 4 1 5.700-5.200-2.700-5.100 2.700 1-5.700-4.200-4 5.700-.800z"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M5.5 9.5L12 16l6.5-6.5"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
@@ -47,6 +51,7 @@
     <div class="nav-links">
       <a href="/home" class="nav-link" id="nav-home" title="Home"><svg class="icon"><use href="#i-home"/></svg><span>Home</span></a>
       <a href="/calendar" class="nav-link" id="nav-calendar" title="Calendar"><svg class="icon"><use href="#i-calendar"/></svg><span>Calendar</span></a>
+      <a href="/tasks" class="nav-link" id="nav-tasks" title="To-do"><svg class="icon"><use href="#i-todo"/></svg><span>To-do</span></a>
       <a href="/cards" class="nav-link" id="nav-cards" title="Cards"><svg class="icon"><use href="#i-card"/></svg><span>Cards</span></a>
       <a href="/people" class="nav-link" id="nav-people" title="People"><svg class="icon"><use href="#i-people"/></svg><span>People</span></a>
       <a href="/apps" class="nav-link" id="nav-apps" title="Apps"><svg class="icon"><use href="#i-apps"/></svg><span>Apps</span></a>
@@ -179,6 +184,21 @@
       </div>
     </div>
 
+    <!-- To-do Screen (/tasks) -->
+    <div id="tasks-screen" class="screen narrow hidden">
+      <header class="page-head">
+        <h1>To-do</h1>
+        <button type="button" class="add-btn" data-open="task-dialog" aria-label="Add a to-do"><svg class="icon"><use href="#i-plus"/></svg></button>
+      </header>
+      <ul id="task-list" class="rows"></ul>
+      <p id="task-empty" class="empty-state hidden">Nothing to do.</p>
+      <details id="task-done" class="person hidden">
+        <summary><h2 id="task-done-title" class="item-main"></h2><svg class="icon"><use href="#i-down"/></svg></summary>
+        <ul id="task-done-list" class="rows"></ul>
+        <button type="button" id="task-clear" class="text-btn danger">Delete all completed</button>
+      </details>
+    </div>
+
     <!-- Cards Screen (/cards) -->
     <div id="cards-screen" class="screen narrow hidden">
       <header class="page-head">
@@ -247,6 +267,7 @@
             <div id="quick-buttons" class="quick-buttons"></div>
             <div id="add-widgets" class="button-row hidden">
               <button type="button" id="add-quick-widget" class="btn primary-btn">Add 8-button widget</button>
+              <button type="button" id="add-todo-widget" class="btn quiet-btn hidden">Add bills and to-do widget</button>
               <button type="button" id="add-single-widget" class="btn quiet-btn">Add single series widget</button>
             </div>
             <p id="get-app-note" class="hint hidden">Widgets, notifications and the bill alarm need the My Life Helpers Android app.</p>
@@ -311,11 +332,38 @@
   <!-- What the + on Home adds -->
   <dialog id="add-dialog" aria-label="Add">
     <ul class="rows">
+      <li><button type="button" class="menu-row" data-open="task-dialog"><svg class="icon"><use href="#i-todo"/></svg><span>To-do</span></button></li>
       <li><button type="button" class="menu-row needs-online" data-open="bill-dialog"><svg class="icon"><use href="#i-card"/></svg><span>Card bill</span></button></li>
       <li><button type="button" class="menu-row needs-online" data-open="deal-dialog"><svg class="icon"><use href="#i-people"/></svg><span>Deal with a person</span></button></li>
       <li><button type="button" class="menu-row" data-open="series-dialog"><svg class="icon"><use href="#i-drop"/></svg><span>Something to log</span></button></li>
       <li><button type="button" class="menu-row" data-close><svg class="icon"><use href="#i-none"/></svg><span>Cancel</span></button></li>
     </ul>
+  </dialog>
+
+  <dialog id="task-dialog">
+    <form id="task-form">
+      <h2 id="task-dialog-title" tabindex="-1">New to-do</h2>
+      <div class="input-group">
+        <label for="task-title">Title</label>
+        <input type="text" id="task-title" required maxlength="200" enterkeyhint="done">
+      </div>
+      <div class="input-group">
+        <label for="task-notes">Details</label>
+        <textarea id="task-notes" rows="3" maxlength="2000"></textarea>
+      </div>
+      <div class="input-group">
+        <label for="task-date">Date</label>
+        <input type="date" id="task-date">
+      </div>
+      <fieldset class="checks">
+        <label><input type="checkbox" id="task-star"> Star, to keep it at the top</label>
+      </fieldset>
+      <div class="button-row">
+        <button type="submit" class="btn primary-btn">Save</button>
+        <button type="button" class="btn quiet-btn" data-close>Cancel</button>
+        <button type="button" id="task-delete" class="text-btn danger remove-btn">Delete</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="bill-dialog">
