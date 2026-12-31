@@ -52,6 +52,7 @@ The Android app shows the website, so a change to `public/` reaches it without a
 - **Rules that exist twice:** the widgets need some rules in Kotlin too. Change both together:
   - bill dates: `public/bills.js` and `android/.../Bills.kt`
   - to-do order and lists: `public/tasks.js` and `android/.../WidgetRows.kt`
+- **Fresh widgets:** `LiveService.kt` listens to the database while the phone is unlocked, so changes from the website or another device show at once. `SyncJob.kt` is the fallback, about every 30 minutes. Neither looks for changes while the phone is locked. Android shows a silent notification for the service, which can be hidden.
 - **Part payments:** the `amount` of an open deal is what is still left. Each part payment is a settled deal with `partOf` set to the open one.
 
 Everything is stored in the Realtime Database under `users/{uid}`:

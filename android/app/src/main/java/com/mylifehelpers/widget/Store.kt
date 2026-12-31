@@ -106,13 +106,16 @@ class Store private constructor(private val prefs: SharedPreferences) {
     }
 
     // --- Server copy ---
+    /** Goes up with every change to it. */
+    @Volatile var version = 0
+        private set
+
     @Synchronized
     fun saveServerData(uid: String, series: JSONObject, day: String, entries: JSONObject, config: JSONObject, bills: JSONObject, tasks: JSONObject, taskLists: JSONObject) {
         if (!signedIn || uid != this.uid) return
-        prefs.edit().putString("series", series.toString())
-            .putString("entriesDay", day).putString("entries", entries.toString())
-            .putString("config", config.toString()).putString("bills", bills.toString())
-            .putString("tasks", tasks.toString()).putString("taskLists", taskLists.toString()).commit()
+        saveShown("series" to series.toString(), "entriesDay" to day, "entries" to entries.toString(),
+            "config" to config.toString(), "bills" to bills.toString(),
+            "tasks" to tasks.toString(), "taskLists" to taskLists.toString())
     }
 
     /**
@@ -125,6 +128,7 @@ class Store private constructor(private val prefs: SharedPreferences) {
         if (!signedIn || new.isEmpty()) return false
         val edit = prefs.edit()
         for ((key, value) in new) edit.putString(key, value)
+        version++
         return edit.commit()
     }
 

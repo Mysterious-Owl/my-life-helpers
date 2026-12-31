@@ -51,6 +51,27 @@ object Api {
         request("POST", dbUrl(uid, "", token), changes.toString(), override = "PATCH")
     }
 
+    /** Calls [onEvent] with the name of every event at one place, until the connection ends. */
+    fun listen(uid: String, path: String, query: String, token: String, opened: (HttpURLConnection, Boolean) -> Unit, onEvent: (String) -> Unit) {
+        val connection = URL(dbUrl(uid, path, token) + query).openConnection() as HttpURLConnection
+        connection.setRequestProperty("Accept", "text/event-stream")
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 90_000 // the server sends a sign of life every 30 seconds
+        opened(connection, true)
+        try {
+            if (connection.responseCode >= 400) throw HttpError(connection.responseCode, "")
+            connection.inputStream.bufferedReader().use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: return
+                    if (line.startsWith("event: ")) onEvent(line.substring(7))
+                }
+            }
+        } finally {
+            opened(connection, false)
+            connection.disconnect()
+        }
+    }
+
     fun read(uid: String, path: String, token: String): JSONObject {
         val text = request("GET", dbUrl(uid, "/$path", token))
         return if (text.trim() == "null") JSONObject() else JSONObject(text)

@@ -263,6 +263,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
                 Reminders.update(context)
                 SyncJob.schedule(context)
+                SyncJob.keepUp(context)
             } finally {
                 pending.finish()
             }

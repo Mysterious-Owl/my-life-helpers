@@ -15,14 +15,18 @@ import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 object Sync {
+    /** One at a time, so several that need a new token share it. */
+    @Synchronized
+    fun token(store: Store): String = store.idToken ?: Api.refresh(store, store.refreshToken ?: throw IOException("Signed out"))
+
     /** Sends waiting logs, then fetches today's data. Returns false if it should be retried. */
     @Synchronized // one at a time, so an older read can never replace a newer one
     fun run(context: Context): Boolean {
         val store = Store.get(context)
-        val refreshToken = store.refreshToken ?: return true
+        if (!store.signedIn) return true
         val uid = store.uid ?: return true
         return try {
-            val token = store.idToken ?: Api.refresh(store, refreshToken)
+            val token = token(store)
             for ((path, value) in store.queue()) {
                 Api.write(uid, if (path.startsWith("tasks/")) path else "logs/$path", value, token)
                 store.confirm(uid, path, value)
@@ -115,6 +119,11 @@ object Sync {
 
 class SyncJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
+        // Nobody sees the widgets now, and LiveService catches up after the unlock. What was tapped is still sent.
+        if (params.jobId == REGULAR && !LiveService.inUse(this)) {
+            Log.i("Sync", "Not in use, skipped")
+            return false
+        }
         thread {
             val done = Sync.run(this)
             Widgets.renderAll(this)
@@ -132,9 +141,10 @@ class SyncJob : JobService() {
 
         /**
          * Keeps the widgets up to date with what is logged elsewhere, while there are any. Unlike a widget's own
-         * update period this never wakes the phone: Android runs it when the phone is awake anyway.
+         * update period this never wakes the phone, and it does nothing while the phone is locked.
          */
         fun keepUp(context: Context) {
+            LiveService.keepUp(context)
             val scheduler = context.getSystemService(JobScheduler::class.java)
             if (!Widgets.any(context)) return scheduler.cancel(REGULAR)
             if (scheduler.getPendingJob(REGULAR) != null) return // setting it again would start its time over

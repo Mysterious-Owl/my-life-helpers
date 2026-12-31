@@ -70,6 +70,11 @@ class MainActivity : Activity() {
     /** Other apps can send a path too. Without the slash, "@evil.example" would turn our address into theirs. */
     private fun open(intent: Intent) = web.loadUrl(BuildConfig.WEB_URL + (intent.getStringExtra(EXTRA_PATH)?.takeIf { it.startsWith("/") } ?: "/home"))
 
+    override fun onStart() {
+        super.onStart()
+        SyncJob.keepUp(this)
+    }
+
     override fun onStop() {
         super.onStop()
         SyncJob.schedule(this)
@@ -114,6 +119,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun signedIn(uid: String, refreshToken: String) {
             if (uid != store.uid || !store.signedIn) store.saveSession(uid, refreshToken, null, 0)
+            SyncJob.keepUp(this@MainActivity)
             changed()
             runOnUiThread { askForNotifications() }
         }
@@ -121,6 +127,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun signedOut() {
             store.signOut()
+            SyncJob.keepUp(this@MainActivity)
             Widgets.renderAll(this@MainActivity)
             Reminders.update(this@MainActivity)
         }
