@@ -3,8 +3,8 @@
     <color name="ink">#F3F4F7</color>
     <color name="muted">#A5ACBA</color>
     <color name="field">#292C33</color>
-    <color name="primary">#8FA5FF</color>
-    <color name="on_primary">#10163A</color>
+    <color name="primary">#A8ECD0</color>
+    <color name="on_primary">#0B3338</color>
     <color name="undo">#99292C33</color>
     <color name="error">#FF9180</color>
     <color name="grace">#FFB45C</color>
