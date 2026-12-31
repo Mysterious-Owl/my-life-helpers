@@ -129,6 +129,14 @@ class MainActivity : Activity() {
             Widgets.renderAll(this@MainActivity)
         }
 
+        /** The to-do list after every change, for the same reason. */
+        @JavascriptInterface
+        fun tasks(uid: String, tasks: String) {
+            if (uid != store.uid) return
+            store.saveTasks(JSONObject(tasks))
+            Widgets.renderAll(this@MainActivity)
+        }
+
         @JavascriptInterface
         fun changed() {
             thread {
@@ -178,7 +186,11 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun addWidget(kind: String) = runOnUiThread {
-            val provider = if (kind == "quick") QuickWidget::class.java else LogWidget::class.java
+            val provider = when (kind) {
+                "quick" -> QuickWidget::class.java
+                "todo" -> TodoWidget::class.java
+                else -> LogWidget::class.java
+            }
             val manager = getSystemService(AppWidgetManager::class.java)
             val asked = manager.isRequestPinAppWidgetSupported &&
                 manager.requestPinAppWidget(ComponentName(this@MainActivity, provider), null, null)

@@ -8,4 +8,10 @@
     <string name="preview_target">of 2,500 ml</string>
     <string name="quick_name">8 buttons</string>
     <string name="quick_description">Log up to eight things with one tap each</string>
+    <string name="todo_name">Bills and to-do</string>
+    <string name="todo_description">Card bills to mark paid, and your to-do list</string>
+    <string name="todo_add">Add a to-do</string>
+    <string name="task_new">New to-do</string>
+    <string name="task_hint">What to do</string>
+    <string name="task_save">Save</string>
 </resources>

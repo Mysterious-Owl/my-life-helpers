@@ -11,8 +11,8 @@ android {
         applicationId = "com.mylifehelpers.widget"
         minSdk = 31
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.5.1"
+        versionCode = 9
+        versionName = "2.6.0"
 
         // Same public web config as public/app.js; access is guarded by login and database rules.
         buildConfigField("String", "API_KEY", "\"AIzaSyAbK97QU1v2D2Nnp4lCGaVQcSZKOFdngqg\"")
@@ -54,4 +54,5 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // Android has its own, but not in unit tests
 }

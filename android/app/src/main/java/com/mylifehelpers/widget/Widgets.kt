@@ -12,7 +12,7 @@ import android.widget.RemoteViews
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** What both widgets share. */
+/** What the widgets share. */
 object Widgets {
     const val ACTION_LOG = "com.mylifehelpers.widget.LOG"
     const val ACTION_UNDO = "com.mylifehelpers.widget.UNDO"
@@ -25,18 +25,20 @@ object Widgets {
     private const val IMMUTABLE = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
     fun any(context: Context) = AppWidgetManager.getInstance(context).run {
-        listOf(LogWidget::class.java, QuickWidget::class.java).any { getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+        listOf(LogWidget::class.java, QuickWidget::class.java, TodoWidget::class.java).any { getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
     }
 
     fun renderAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val single = manager.getAppWidgetIds(ComponentName(context, LogWidget::class.java))
         val quick = manager.getAppWidgetIds(ComponentName(context, QuickWidget::class.java))
+        val todo = manager.getAppWidgetIds(ComponentName(context, TodoWidget::class.java))
         single.forEach { manager.updateAppWidget(it, LogWidget.render(context, it)) }
         quick.forEach { manager.updateAppWidget(it, QuickWidget.render(context)) }
-        if (single.isEmpty() && quick.isEmpty()) return
+        if (todo.isNotEmpty()) manager.updateAppWidget(todo, TodoWidget.render(context))
+        if (single.isEmpty() && quick.isEmpty() && todo.isEmpty()) return
 
-        // Totals start again at midnight.
+        // Totals start again at midnight, and "today" is another day.
         val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val alarms = context.getSystemService(AlarmManager::class.java)
         val newDay = broadcast(context, ACTION_NEW_DAY)

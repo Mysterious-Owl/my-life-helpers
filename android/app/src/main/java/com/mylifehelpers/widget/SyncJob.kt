@@ -24,17 +24,17 @@ object Sync {
         return try {
             val token = store.idToken ?: Api.refresh(store, refreshToken)
             for ((path, value) in store.queue()) {
-                Api.write(uid, "logs/$path", value, token)
+                Api.write(uid, if (path.startsWith("tasks/")) path else "logs/$path", value, token)
                 store.confirm(uid, path, value)
             }
-            for ((key, action) in store.billActions()) {
-                sendBillAction(uid, key, action, token)
-                store.confirmBillAction(uid, key, action)
+            for ((key, action) in store.actions()) {
+                sendAction(uid, key, action, token)
+                store.confirmAction(uid, key, action)
             }
             val day = Store.today()
-            val (series, entries, config, bills) = readAll(
-                uid, token, "logs/series", "logs/entries/$day", "config", "transactions/creditCards")
-            store.saveServerData(uid, series, day, entries, config, bills)
+            val (series, entries, config, bills, tasks) = readAll(
+                uid, token, "logs/series", "logs/entries/$day", "config", "transactions/creditCards", "tasks")
+            store.saveServerData(uid, series, day, entries, config, bills, tasks)
             true
         } catch (e: HttpError) {
             Log.w("Sync", "Server refused: ${e.code}")
@@ -55,27 +55,49 @@ object Sync {
         }
     }
 
-    /** The same changes as markPaid, markUnpaid and skipBill in public/app.js. */
-    private fun sendBillAction(uid: String, key: String, action: JSONObject, token: String) {
+    /** The same changes as markPaid, markUnpaid and skipBill in public/app.js, and setDone in public/todo.js. */
+    private fun sendAction(uid: String, key: String, action: JSONObject, token: String) {
         val id = key.substringAfter(':')
         if (key.startsWith("card:")) {
             // Not if the card was removed meanwhile: that would leave half a card behind.
             if (!Api.read(uid, "config/creditCards/$id", token).has("name")) return
             return Api.update(uid, JSONObject().put("config/creditCards/$id/skippedBill", action.get("skippedBill")), token)
         }
-        val bill = Api.read(uid, "transactions/creditCards/$id", token)
+        if (key.startsWith("task:")) {
+            // Not if it was deleted meanwhile, for the same reason.
+            if (!Api.read(uid, "tasks/$id", token).has("title")) return
+            val done = action.getBoolean("done")
+            return Api.update(uid, JSONObject().put("tasks/$id/done", done)
+                .put("tasks/$id/doneAt", if (done) action.getString("at") else JSONObject.NULL), token)
+        }
         val paid = action.getBoolean("paid")
+        var bill = Api.read(uid, "transactions/creditCards/$id", token)
+        val new = action.optJSONObject("bill")
+        if (new != null && paid && !bill.has("cardId")) {
+            // Another device may have added this bill meanwhile: then pay that one.
+            val same = Actions.sameStatement(Api.read(uid, "transactions/creditCards", token), new)
+            if (same != null) return sendAction(uid, "bill:$same", JSONObject(action.toString()).apply { remove("bill") }, token)
+            bill = Actions.newBill(new, action.getString("at"))
+            return Api.update(uid, JSONObject().put("transactions/creditCards/$id", bill)
+                .put("logs/entries/${action.getString("day")}/paid-$id", paidEntry(uid, id, bill, action, token)), token)
+        }
         // Deleted, or already changed on another device
         if (!bill.has("cardId") || bill.optBoolean("isPaid") == paid) return
-        val entry = if (!paid) JSONObject.NULL else {
-            val card = Api.read(uid, "config/creditCards/${bill.getString("cardId")}", token)
-            JSONObject().put("payment", "creditCards/$id").put("title", "${cardLabel(card)} bill paid")
-                .put("amount", bill.opt("amount") ?: 0).put("at", action.getString("at"))
-        }
+        // Without an amount there was no bill before it was paid, so remove it again.
+        if (!paid && Actions.isEmpty(bill)) return Api.update(uid, JSONObject().put("transactions/creditCards/$id", JSONObject.NULL)
+            .put("logs/entries/${action.getString("day")}/paid-$id", JSONObject.NULL), token)
+        val entry = if (paid) paidEntry(uid, id, bill, action, token) else JSONObject.NULL
         Api.update(uid, JSONObject()
             .put("transactions/creditCards/$id/isPaid", paid)
             .put("transactions/creditCards/$id/datePaid", if (paid) action.getString("at") else JSONObject.NULL)
             .put("logs/entries/${action.getString("day")}/paid-$id", entry), token)
+    }
+
+    /** What the calendar shows on the day a bill was paid. */
+    private fun paidEntry(uid: String, id: String, bill: JSONObject, action: JSONObject, token: String): JSONObject {
+        val card = Api.read(uid, "config/creditCards/${bill.getString("cardId")}", token)
+        return JSONObject().put("payment", "creditCards/$id").put("title", "${cardLabel(card)} bill paid")
+            .put("amount", bill.opt("amount") ?: 0).put("at", action.getString("at"))
     }
 
     /** Reads at the same time rather than one after the other. */

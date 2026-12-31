@@ -56,6 +56,15 @@
             android:theme="@style/EntryTheme"
             android:windowSoftInputMode="stateVisible|adjustResize" />
 
+        <!-- The same for a new to-do -->
+        <activity
+            android:name=".TaskActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/EntryTheme"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
         <activity
             android:name=".AlarmActivity"
             android:excludeFromRecents="true"
@@ -79,6 +88,13 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_widget" />
+        </receiver>
+
+        <receiver android:name=".TodoWidget" android:exported="false" android:label="@string/todo_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/todo_widget" />
         </receiver>
 
         <receiver android:name=".LogWidget" android:exported="false" android:label="@string/widget_name">

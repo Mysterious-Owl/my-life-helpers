@@ -33,7 +33,8 @@ object BillDates {
 
 /** [app] is the package of the card's bank app, null if none was chosen. */
 data class UnpaidBill(
-    val id: String, val card: String, val amount: Double, val due: LocalDate, val graceEnd: LocalDate, val app: String? = null)
+    val id: String, val card: String, val amount: Double, val due: LocalDate, val graceEnd: LocalDate, val app: String? = null,
+    val cardId: String = "")
 
 /** A statement that is out, but whose bill was not added: due like any bill, amount unknown. */
 data class MissingBill(
@@ -70,7 +71,7 @@ class Bills(config: JSONObject, transactions: JSONObject) {
 
             if (bill.optBoolean("isPaid")) null
             else UnpaidBill(id, cardLabel(card), bill.optDouble("amount", 0.0), due, due.plusDays(graceDays),
-                card.optString("app").ifEmpty { null })
+                card.optString("app").ifEmpty { null }, cardId)
         }.sortedBy { it.due }
     }
 

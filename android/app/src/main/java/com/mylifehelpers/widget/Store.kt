@@ -59,7 +59,7 @@ class Store private constructor(private val prefs: SharedPreferences) {
     companion object {
         private val AT: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).withZone(ZoneOffset.UTC)
-        private val SERVER_KEYS = listOf("series", "entries", "undo", "config", "bills")
+        private val SERVER_KEYS = listOf("series", "entries", "undo", "config", "bills", "tasks")
         private var instance: Store? = null
 
         @Synchronized
@@ -107,11 +107,12 @@ class Store private constructor(private val prefs: SharedPreferences) {
 
     // --- Server copy ---
     @Synchronized
-    fun saveServerData(uid: String, series: JSONObject, day: String, entries: JSONObject, config: JSONObject, bills: JSONObject) {
+    fun saveServerData(uid: String, series: JSONObject, day: String, entries: JSONObject, config: JSONObject, bills: JSONObject, tasks: JSONObject) {
         if (!signedIn || uid != this.uid) return
         prefs.edit().putString("series", series.toString())
             .putString("entriesDay", day).putString("entries", entries.toString())
-            .putString("config", config.toString()).putString("bills", bills.toString()).commit()
+            .putString("config", config.toString()).putString("bills", bills.toString())
+            .putString("tasks", tasks.toString()).commit()
     }
 
     /** What the app's own screen shows right now, so widgets need not wait for a sync. */
@@ -122,36 +123,61 @@ class Store private constructor(private val prefs: SharedPreferences) {
             .putString("entriesDay", day).putString("entries", entries.toString()).commit()
     }
 
+    @Synchronized
+    fun saveTasks(tasks: JSONObject) {
+        if (signedIn) prefs.edit().putString("tasks", tasks.toString()).commit()
+    }
+
     /** False until the first sync, when no bills are known yet. */
     val hasBillData get() = prefs.contains("bills")
-    val config get() = json("config").also { applyActions(it, JSONObject(), billActions()) }
-    val bills get() = json("bills").also { applyActions(JSONObject(), it, billActions()) }
+    val config get() = json("config").also { Actions.apply(it, JSONObject(), JSONObject(), actions()) }
+    val bills get() = json("bills").also { Actions.apply(JSONObject(), it, JSONObject(), actions()) }
+    val tasks: JSONObject
+        get() = json("tasks").also {
+            for ((path, value) in queue()) if (path.startsWith("tasks/")) it.put(path.substringAfter('/'), value)
+            Actions.apply(JSONObject(), JSONObject(), it, actions())
+        }
 
-    // --- "Paid" and "No bill" from a notification, waiting to be sent ---
-    //   bill:{id}      { paid, day, at }   day is the calendar day it is logged on
-    //   card:{cardId}  { skippedBill }     the statement date, or null to undo
+    // --- What was tapped in a notification or on the bills and to-do widget, waiting to be sent (see Actions) ---
     private fun actionsKey(uid: String?) = "billActions:$uid"
 
     @Synchronized
-    fun billActions(): Map<String, JSONObject> {
+    fun actions(): Map<String, JSONObject> {
         val actions = json(actionsKey(uid))
         return actions.keys().asSequence().toList().associateWith { actions.getJSONObject(it) }
     }
 
     @Synchronized
-    fun addBillAction(key: String, action: JSONObject) {
+    fun addAction(key: String, action: JSONObject) {
         prefs.edit().putString(actionsKey(uid), json(actionsKey(uid)).put(key, action).toString()).commit()
     }
 
+    @Synchronized
     fun setPaid(billId: String, day: String, paid: Boolean) =
-        addBillAction("bill:$billId", JSONObject().put("paid", paid).put("day", day).put("at", AT.format(Instant.now())))
+        addAction("bill:$billId", JSONObject().put("paid", paid).put("day", day).put("at", AT.format(Instant.now()))
+            // Undone and paid again before it was sent: still a new bill.
+            .put("bill", actions()["bill:$billId"]?.optJSONObject("bill")))
+
+    /** Pays a bill that was never added, as the website does. The id is made here, so sending it twice adds it once. */
+    fun payMissing(bill: MissingBill) = addAction("bill:${UUID.randomUUID()}", JSONObject()
+        .put("paid", true).put("day", today()).put("at", AT.format(Instant.now()))
+        .put("bill", JSONObject().put("cardId", bill.cardId).put("billDate", bill.billDate.toString()).put("dueDate", bill.due.toString())))
+
+    fun setTaskDone(taskId: String, done: Boolean) =
+        addAction("task:$taskId", JSONObject().put("done", done).put("at", AT.format(Instant.now())))
+
+    @Synchronized
+    fun addTask(title: String, date: String?) {
+        val task = JSONObject().put("title", title).put("date", date).put("at", AT.format(Instant.now()))
+        prefs.edit().putString(queueKey, json(queueKey).put("tasks/${UUID.randomUUID()}", task).toString()).commit()
+    }
 
     fun setSkippedBill(cardId: String, billDate: String?) =
-        addBillAction("card:$cardId", JSONObject().put("skippedBill", billDate ?: JSONObject.NULL))
+        addAction("card:$cardId", JSONObject().put("skippedBill", billDate ?: JSONObject.NULL))
 
     /** Drops an action that was sent, unless a newer one replaced it, and keeps its effect until the next sync. */
     @Synchronized
-    fun confirmBillAction(uid: String, key: String, sent: JSONObject) {
+    fun confirmAction(uid: String, key: String, sent: JSONObject) {
         val actions = json(actionsKey(uid))
         if (actions.optJSONObject(key)?.toString() != sent.toString()) return
         actions.remove(key)
@@ -159,18 +185,11 @@ class Store private constructor(private val prefs: SharedPreferences) {
         if (uid == this.uid && hasBillData) {
             val config = json("config")
             val bills = json("bills")
-            applyActions(config, bills, mapOf(key to sent))
-            edit.putString("config", config.toString()).putString("bills", bills.toString())
+            val tasks = json("tasks")
+            Actions.apply(config, bills, tasks, mapOf(key to sent))
+            edit.putString("config", config.toString()).putString("bills", bills.toString()).putString("tasks", tasks.toString())
         }
         edit.commit()
-    }
-
-    private fun applyActions(config: JSONObject, bills: JSONObject, actions: Map<String, JSONObject>) {
-        for ((key, action) in actions) {
-            val id = key.substringAfter(':')
-            if (key.startsWith("bill:")) bills.optJSONObject(id)?.put("isPaid", action.optBoolean("paid"))
-            else config.optJSONObject("creditCards")?.optJSONObject(id)?.put("skippedBill", action.opt("skippedBill"))
-        }
     }
 
     /** Series on the 8-button widget, null for an empty button. */
@@ -208,7 +227,7 @@ class Store private constructor(private val prefs: SharedPreferences) {
             .filter { it.optString("seriesId") == seriesId }.sumOf { it.optDouble("amount", 0.0) }
     }
 
-    // --- Queue: "entries/{day}/{id}" to the entry, or null to delete it ---
+    // --- Queue: "entries/{day}/{id}" to the entry, or null to delete it, and "tasks/{id}" to a new task ---
     @Synchronized
     fun queue(): Map<String, JSONObject?> {
         val queue = json(queueKey)
@@ -221,7 +240,10 @@ class Store private constructor(private val prefs: SharedPreferences) {
         val queue = json("queue:$uid")
         if (queue.has(path) && queue.optJSONObject(path)?.toString() == sent?.toString()) {
             queue.remove(path)
-            prefs.edit().putString("queue:$uid", queue.toString()).commit()
+            val edit = prefs.edit().putString("queue:$uid", queue.toString())
+            // Keeps a new task on the widget until the next sync brings it back.
+            if (uid == this.uid && path.startsWith("tasks/")) edit.putString("tasks", json("tasks").put(path.substringAfter('/'), sent).toString())
+            edit.commit()
         }
     }
 

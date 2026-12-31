@@ -7,4 +7,5 @@
     <color name="on_primary">#10163A</color>
     <color name="undo">#99292C33</color>
     <color name="error">#FF9180</color>
+    <color name="success">#5FD6A0</color>
 </resources>
